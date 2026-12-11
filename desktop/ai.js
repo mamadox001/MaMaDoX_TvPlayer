@@ -1,0 +1,107 @@
+// AI live subtitles, app side: keeps the viewer's Gemini API key (encrypted on disk, never
+// sent to the page) and turns it into one-use, short-lived tokens for each Live session.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const { GoogleGenAI, Modality } = require('@google/genai');
+
+// Newest first. If Google rejects one (not available on this key or region), the next is used.
+const MODELS = ['gemini-4-live-translate', 'gemini-3.5-live-translate-preview'];
+const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
+// for automated tests only: point the app at a local stand-in for Google's service
+const BASE = process.env.MAMADOX_GEMINI_TEST_URL || '';
+
+function create({ data, protect }) {
+  // protect: { encrypt(str) -> Buffer, decrypt(Buffer) -> str } (Electron safeStorage), or null
+  const file = path.join(data, 'gemini-key.bin');
+  let modelIndex = 0;
+
+  function readKey() {
+    try {
+      const b = fs.readFileSync(file);
+      return protect ? protect.decrypt(b) : b.toString('utf8');
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function writeKey(key) {
+    if (!key) return fs.rmSync(file, { force: true });
+    const b = protect ? protect.encrypt(key) : Buffer.from(key, 'utf8');
+    fs.writeFileSync(file + '.tmp', b, { mode: 0o600 });
+    fs.renameSync(file + '.tmp', file);
+  }
+
+  function liveConfig(lang) {
+    return {
+      // Live Translate answers with translated speech; we only keep its written transcript.
+      responseModalities: [Modality.AUDIO],
+      outputAudioTranscription: {},
+      // echo: still show subtitles when the channel already speaks the chosen language
+      translationConfig: { targetLanguageCode: lang, echoTargetLanguage: true },
+    };
+  }
+
+  async function mint(key, lang) {
+    const ai = new GoogleGenAI({ apiKey: key, httpOptions: BASE ? { apiVersion: 'v1alpha', baseUrl: BASE } : { apiVersion: 'v1alpha' } });
+    const model = MODELS[modelIndex];
+    const config = liveConfig(lang);
+    const now = Date.now();
+    const token = await ai.authTokens.create({
+      config: {
+        uses: 1, // one session per token
+        expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+        newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
+        // lock the token to this model and setup, so it is useless for anything else
+        liveConnectConstraints: { model, config },
+        httpOptions: BASE ? { apiVersion: 'v1alpha', baseUrl: BASE } : { apiVersion: 'v1alpha' },
+      },
+    });
+    return { token: token.name, model, config, baseUrl: BASE || undefined };
+  }
+
+  function explain(e) {
+    const m = String((e && e.message) || e || '');
+    if (/API[_ ]?key|API_KEY_INVALID|PERMISSION_DENIED|401|403/i.test(m)) return { status: 401, code: 'badkey', error: 'Google refused this API key. Check that it is a Gemini API key and that it is active.' };
+    if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return { status: 429, code: 'quota', error: 'Your Gemini quota is used up for now. Try again later or check your plan in Google AI Studio.' };
+    if (/ENOTFOUND|ECONN|ETIMEDOUT|fetch failed|network/i.test(m)) return { status: 503, code: 'offline', error: 'The app could not reach Google. Check the internet connection.' };
+    return { status: 502, code: 'error', error: 'Google answered: ' + m.slice(0, 200) };
+  }
+
+  return {
+    status: () => ({ hasKey: !!readKey(), model: MODELS[modelIndex], encrypted: !!protect }),
+
+    /** Saves a key after checking it with Google; an empty key removes it. */
+    async setKey(key) {
+      key = String(key || '').trim();
+      if (!key) {
+        writeKey('');
+        return { ok: true };
+      }
+      if (!/^[A-Za-z0-9_-]{20,200}$/.test(key)) throw { status: 400, code: 'badkey', error: 'That does not look like an API key. Copy it again from Google AI Studio.' };
+      try {
+        await mint(key, 'en');
+      } catch (e) {
+        throw explain(e);
+      }
+      writeKey(key);
+      return { ok: true };
+    },
+
+    /** A one-use token for one Live session, locked to the model and language. */
+    async token(lang, failedModel) {
+      if (!LANG.test(String(lang || ''))) lang = 'en';
+      // the page reports when Google did not accept the model: move on to the next one
+      if (failedModel && failedModel === MODELS[modelIndex] && modelIndex < MODELS.length - 1) modelIndex++;
+      const key = readKey();
+      if (!key) throw { status: 400, code: 'nokey', error: 'Add your Gemini API key in Settings.' };
+      try {
+        return await mint(key, lang);
+      } catch (e) {
+        throw explain(e);
+      }
+    },
+  };
+}
+
+module.exports = { create, MODELS };

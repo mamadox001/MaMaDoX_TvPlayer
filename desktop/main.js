@@ -1,10 +1,15 @@
 // MaMaDoX TvPlayer for Windows: one window showing the player interface, served by the
 // local helper in server.js.
 'use strict';
-const { app, BrowserWindow, session, shell, Menu } = require('electron');
+const { app, BrowserWindow, session, shell, Menu, safeStorage } = require('electron');
+const crypto = require('crypto');
 const path = require('path');
 const server = require('./server');
 const sync = require('./sync');
+const ai = require('./ai');
+
+// AI subtitles start sound processing from a click in the player; allow it without a gesture too
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let win = null;
 
@@ -18,7 +23,11 @@ app.on('second-instance', () => {
 
 app.whenReady().then(async () => {
   Menu.setApplicationMenu(null);
+  const secret = crypto.randomBytes(24).toString('hex');
+  const protect = safeStorage.isEncryptionAvailable() ? { encrypt: (t) => safeStorage.encryptString(t), decrypt: (b) => safeStorage.decryptString(b) } : null;
   const port = await server.start({
+    secret,
+    ai: ai.create({ data: app.getPath('userData'), protect }),
     www: path.join(__dirname, 'www'),
     data: app.getPath('userData'),
     version: app.getVersion(),
@@ -51,7 +60,7 @@ app.whenReady().then(async () => {
     if (input.type === 'keyDown' && input.key === 'F11') win.setFullScreen(!win.isFullScreen());
     if (input.type === 'keyDown' && input.key === 'F12' && input.control) win.webContents.openDevTools({ mode: 'detach' });
   });
-  win.loadURL(`http://127.0.0.1:${port}/`);
+  win.loadURL(`http://127.0.0.1:${port}/?s=${secret}`);
 });
 
 app.on('window-all-closed', () => app.quit());

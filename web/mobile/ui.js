@@ -267,6 +267,25 @@ export function askPin(title, sub) {
   });
 }
 
+/** Asks for a line of text; resolves with it, or null if dismissed. */
+export function askText(title, msg, opts) {
+  opts = opts || {};
+  return new Promise((resolve) => {
+    const input = h('input.field', { type: opts.secret ? 'password' : 'text', placeholder: opts.placeholder || '', autocomplete: 'off', spellcheck: 'false' });
+    const ok = h('button.btn.primary', { type: 'button', text: opts.ok || 'Save' });
+    const cancel = h('button.btn', { type: 'button', text: 'Cancel' });
+    const body = h('div', null, h('div.dlg-title', { text: title }), msg ? h('div.dlg-msg', { text: msg }) : null, h('div.dlg-field', null, input), h('div.dlg-btns', null, ok, cancel));
+    const o = overlay('dlg', body, resolve);
+    ok.addEventListener('click', () => o.close(input.value.trim()));
+    cancel.addEventListener('click', () => o.close(null));
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') o.close(input.value.trim());
+      if (e.key !== 'Escape') e.stopPropagation();
+    });
+    setTimeout(() => input.focus(), 200);
+  });
+}
+
 /** Blocking progress card for long work. */
 export function progress(title) {
   const label = h('div.prog-label', { text: '' });

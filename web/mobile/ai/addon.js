@@ -1,0 +1,178 @@
+// Desktop app: adds AI live subtitles to the full-screen player and their section to Settings.
+import { h } from '../../src/util.js';
+import { icon } from '../../src/ui/widgets.js';
+import { settings, saveSettings } from '../../src/store.js';
+import { Nav, sheet, toast, askText, progress, confirm } from '../ui.js';
+import { PlayerPage } from '../pages/player.js';
+import { SettingsPage } from '../pages/settings.js';
+import { AiSubtitles, SubtitleBox, AiKey, LANGUAGES, langName } from './subtitles.js';
+
+let hasKey = null;
+async function refreshKey() {
+  try {
+    hasKey = !!(await AiKey.status()).hasKey;
+  } catch (e) {
+    hasKey = false;
+  }
+  return hasKey;
+}
+refreshKey();
+
+/** Asks for the key, checks it with Google, and stores it in the app (never in the page). */
+export async function setupKey() {
+  const key = await askText(
+    'Gemini API key',
+    'AI subtitles use your own Google Gemini API key. Create one for free at aistudio.google.com/apikey. It is stored encrypted on this computer and only used to translate what you watch.',
+    { secret: true, placeholder: 'AIza…', ok: 'Check and save' }
+  );
+  if (!key) return false;
+  const box = progress('Checking the key');
+  try {
+    await AiKey.save(key);
+    box.close();
+    hasKey = true;
+    toast('Gemini API key saved');
+    return true;
+  } catch (e) {
+    box.close();
+    await confirm('The key did not work', e.message);
+    return false;
+  }
+}
+
+// ------------------------------------------------------------------ player
+
+const STATE_TEXT = { connecting: 'Starting AI subtitles…', reconnecting: 'Reconnecting AI subtitles…' };
+
+PlayerPage.hooks.push((what, page) => {
+  if (what === 'build') {
+    page.aiBox = new SubtitleBox();
+    page.aiStatus = h('div.ai-status');
+    page.el.insertBefore(page.aiBox.el, page.ui);
+    page.el.appendChild(page.aiStatus);
+    page.aiBtn = h('button.pl-btn.ai-btn', { type: 'button', 'aria-label': 'AI subtitles', title: 'AI subtitles (C)' }, icon('subs'), h('span.ai-tag', { text: 'AI' }));
+    page.aiBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      aiMenu(page);
+      page.kick();
+    });
+    page.topExtra.appendChild(page.aiBtn);
+    page.ai = new AiSubtitles(page.aiBox, (s) => paintState(page, s));
+    page.aiKeyHandler = (e) => {
+      if (Nav.top() !== page || Nav.overlays.length) return;
+      if (e.key === 'c' || e.key === 'C') toggle(page);
+    };
+    paintState(page, 'off');
+  } else if (what === 'enter') {
+    document.addEventListener('keydown', page.aiKeyHandler);
+    follow(page);
+  } else if (what === 'media') {
+    follow(page);
+  } else if (what === 'leave') {
+    document.removeEventListener('keydown', page.aiKeyHandler);
+    page.ai.stop();
+    page.aiKey = null;
+  }
+});
+
+/** Starts a fresh session whenever a different channel or video starts. */
+function follow(page) {
+  const key = page.mediaKey();
+  if (!settings().aiSubs) {
+    page.ai.key = key;
+    return;
+  }
+  if (page.aiKey === key && page.ai.status && page.ai.status !== 'off' && page.ai.status !== 'error' && page.ai.status !== 'stopped') return;
+  page.aiKey = key;
+  page.ai.start(key);
+}
+
+function paintState(page, s) {
+  const on = !!settings().aiSubs;
+  page.aiBtn.classList.toggle('on', on && s !== 'error');
+  page.aiStatus.textContent = STATE_TEXT[s] || '';
+  page.aiStatus.classList.toggle('show', !!STATE_TEXT[s]);
+}
+
+async function toggle(page) {
+  const on = !settings().aiSubs;
+  if (on && !(hasKey || (await refreshKey()))) {
+    if (!(await setupKey())) return;
+  }
+  settings().aiSubs = on;
+  saveSettings();
+  if (on) {
+    page.aiKey = page.mediaKey();
+    page.ai.start(page.aiKey);
+  } else {
+    page.aiKey = null;
+    page.ai.stop();
+  }
+  toast(on ? `AI subtitles on: ${langName(settings().aiLang || 'en')}` : 'AI subtitles off');
+}
+
+function aiMenu(page) {
+  const s = settings();
+  const items = [
+    {
+      label: s.aiSubs ? 'Turn AI subtitles off' : 'Turn AI subtitles on',
+      sub: 'Live translation of what is being said, by Google Gemini',
+      icon: 'subs',
+      action: () => toggle(page),
+    },
+  ];
+  for (const [code, name] of LANGUAGES) {
+    items.push({
+      label: name,
+      on: (s.aiLang || 'en') === code,
+      action: () => {
+        page.ai.setLang(code);
+        if (!s.aiSubs) toggle(page);
+        else toast('Subtitles in ' + name);
+      },
+    });
+  }
+  sheet('AI subtitles', items);
+}
+
+// ------------------------------------------------------------------ settings
+
+SettingsPage.groups.push((sp) => {
+  const s = settings();
+  const keyRow = sp.row(
+    'Gemini API key',
+    hasKey ? 'Saved on this computer. Choose to replace or remove it.' : 'Needed for AI subtitles. You pay Google directly; about $0.30 per hour of watching.',
+    hasKey ? 'Saved' : 'Not set',
+    async () => {
+      if (!hasKey) {
+        if (await setupKey()) sp.paint();
+        return;
+      }
+      sheet('Gemini API key', [
+        { label: 'Replace the key', icon: 'edit', action: async () => (await setupKey()) && sp.paint() },
+        {
+          label: 'Remove the key',
+          icon: 'trash',
+          danger: true,
+          action: async () => {
+            await AiKey.remove().catch(() => {});
+            hasKey = false;
+            s.aiSubs = false;
+            sp.set('aiSubs', false);
+            toast('Gemini API key removed');
+          },
+        },
+      ]);
+    },
+    'lock'
+  );
+  if (hasKey === null) refreshKey().then(() => Nav.top() === sp && sp.paint());
+  return sp.group('AI live subtitles', [
+    sp.row('AI subtitles', 'Translate speech into subtitles while you watch. Press C in the player to switch.', s.aiSubs ? 'On' : 'Off', async () => {
+      if (!s.aiSubs && !(hasKey || (await refreshKey())) && !(await setupKey())) return;
+      sp.set('aiSubs', !s.aiSubs);
+    }, 'subs'),
+    sp.row('Subtitle language', null, langName(s.aiLang || 'en'), () => sp.choose('Subtitle language', 'aiLang', Object.fromEntries(LANGUAGES)), 'subs'),
+    keyRow,
+  ]);
+});

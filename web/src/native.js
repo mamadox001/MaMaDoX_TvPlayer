@@ -222,6 +222,13 @@ class DevPlayer {
 }
 const devPlayer = A ? null : new DevPlayer();
 
+/** Desktop and browser: the <video> element that plays (null on Android, where playback is native). */
+export function videoElement() {
+  if (!devPlayer) return null;
+  devPlayer.ensure();
+  return devPlayer.v;
+}
+
 export const Native = {
   info: () => parse(call('info'), {}),
   ready: () => call('ready'),

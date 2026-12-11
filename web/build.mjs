@@ -13,11 +13,11 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(path.join(OUT, 'fonts'), { recursive: true });
 const build = Date.now().toString(36);
 const result = await esbuild.build({
-  entryPoints: [path.join(ROOT, mobile ? 'web/mobile/main.js' : 'web/src/main.js')],
+  entryPoints: [path.join(ROOT, desktop ? 'web/mobile/desktop-main.js' : mobile ? 'web/mobile/main.js' : 'web/src/main.js')],
   bundle: true,
   outfile: path.join(OUT, 'app.js'),
   format: 'iife',
-  target: ['chrome53'],
+  target: [desktop ? 'chrome130' : 'chrome53'], // the Windows app ships its own recent Chromium
   minify: !dev,
   sourcemap: dev ? 'inline' : false,
   loader: { '.svg': 'text' },

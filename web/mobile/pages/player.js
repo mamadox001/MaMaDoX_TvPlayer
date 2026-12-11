@@ -41,6 +41,7 @@ export class PlayerPage extends Page {
       null,
       this.btn('back', () => Nav.back(), 'close'),
       h('div.pl-head', null, this.title, this.sub),
+      (this.topExtra = h('div.pl-extra')),
       this.btn('tracks', () => this.tracks(), 'audio'),
       this.btn('aspect', () => this.aspect(), 'aspect'),
       this.btn('more', () => this.more(), 'list')
@@ -73,6 +74,7 @@ export class PlayerPage extends Page {
     this.err = h('div.pl-err');
     this.ui = h('div.pl-ui', null, top, center, bottom);
     this.el.append(this.spin, this.ui, this.err);
+    this.hook('build');
     this.el.addEventListener('click', (e) => {
       if (e.target === this.el || e.target === this.ui) this.toggleUi();
     });
@@ -99,6 +101,7 @@ export class PlayerPage extends Page {
     this.el.classList.toggle('vod', !this.isLive);
     this.start();
     this.showUi();
+    this.hook('enter');
     this.tick = setInterval(() => this.update(), 500);
     this.saveTick = 0;
     // keyboard on computers: Space pauses, arrows seek or change channel
@@ -119,6 +122,7 @@ export class PlayerPage extends Page {
   }
 
   leave() {
+    this.hook('leave');
     clearInterval(this.tick);
     if (this.onKey) document.removeEventListener('keydown', this.onKey);
     this.saveProgress();
@@ -142,6 +146,27 @@ export class PlayerPage extends Page {
     else if (this.mode === 'vod') playMovie(p.item, p.start || 0, p.info);
     else playEpisode(p.series, p.ep, p.start || 0);
     this.paintTitle();
+    this.hook('media');
+  }
+
+  /** What is playing now, as a key: a change means a new channel or video. */
+  mediaKey() {
+    const p = this.p;
+    if (this.isLive) return 'live:' + p.ch.id;
+    if (this.mode === 'catchup') return 'cu:' + p.ch.id + ':' + p.prog.start;
+    if (this.mode === 'vod') return 'vod:' + p.item.id;
+    return 'ep:' + (p.ep.id || p.ep.url);
+  }
+
+  /** Lets add-ons (such as AI subtitles on the desktop app) follow the player. */
+  hook(what) {
+    for (const f of PlayerPage.hooks) {
+      try {
+        f(what, this);
+      } catch (e) {
+        console.error('player add-on', e);
+      }
+    }
   }
 
   paintTitle() {
@@ -244,6 +269,7 @@ export class PlayerPage extends Page {
     playChannel(ch, 'full');
     Session.guide.load(ch, false);
     this.paintTitle();
+    this.hook('media');
     this.update();
   }
 
@@ -262,6 +288,7 @@ export class PlayerPage extends Page {
     this.p.start = 0;
     playEpisode(this.p.series, n, 0);
     this.paintTitle();
+    this.hook('media');
   }
 
   tracks() {
@@ -363,3 +390,5 @@ export class PlayerPage extends Page {
 }
 
 export { nowSec };
+
+PlayerPage.hooks = [];

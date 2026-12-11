@@ -1,9 +1,11 @@
 // Controls the single native video surface. A screen says where video belongs:
 // a "hole" element in its layout, full screen, or nowhere.
-import { Native, events } from '../native.js';
+import { Native, events, videoElement } from '../native.js';
 import { Emitter } from '../util.js';
 
 export const Video = {
+  /** The page's own <video> (desktop only), for features that read its sound. */
+  element: () => videoElement(),
   session: 0,
   state: 'idle',
   buffering: false,

@@ -1,7 +1,7 @@
 {
   "name": "mamadox-tvplayer",
   "productName": "MaMaDoX TvPlayer",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "MaMaDoX TvPlayer for Windows: Xtream Codes, M3U and XMLTV",
   "main": "main.js",
   "private": true,
@@ -9,6 +9,7 @@
     "start": "electron ."
   },
   "dependencies": {
+    "@google/genai": "^3.9.0",
     "sax": "^1.4.1"
   }
 }

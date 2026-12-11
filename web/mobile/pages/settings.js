@@ -80,6 +80,7 @@ export class SettingsPage extends Page {
         this.row('Clear image cache', 'Posters and logos are kept on the phone so they load fast.', null, () => this.clearImages(), 'trash'),
         this.row('Allow all certificates', 'Only turn on if a secure (https) server fails to connect.', s.trustAll ? 'On' : 'Off', () => this.flip('trustAll'), 'lock'),
       ]),
+      ...SettingsPage.groups.map((f) => f(this)),
       this.group('About', [
         this.row('MaMaDoX TvPlayer', 'Plays the streams of your own IPTV subscription. This app does not provide any channels.', `Version ${info.version || '1.0'}`, () => {}, 'info'),
         this.row('Device', [info.maker, info.model].filter(Boolean).join(' ') || 'Unknown', info.release ? `Android ${info.release}` : '', () => {}, 'phone'),
@@ -239,3 +240,6 @@ export class SettingsPage extends Page {
     } else this.paint();
   }
 }
+
+/** Extra settings sections added by add-ons (desktop app: AI subtitles). */
+SettingsPage.groups = [];

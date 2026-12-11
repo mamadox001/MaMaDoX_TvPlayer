@@ -10,7 +10,7 @@ const sync = require('./sync');
 
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'application/javascript', '.css': 'text/css', '.woff2': 'font/woff2', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json' };
 
-function start({ www, data, version, onExit, onMode, onOpenUrl, port }) {
+function start({ www, data, version, onExit, onMode, onOpenUrl, port, secret, ai }) {
   const files = path.join(data, 'files');
   const imgDir = path.join(data, 'img');
   fs.mkdirSync(files, { recursive: true });
@@ -139,9 +139,45 @@ function start({ www, data, version, onExit, onMode, onOpenUrl, port }) {
     }
   }
 
+  let listenPort = 0;
+  // AI routes spend the viewer's Gemini quota: only the app's own window may call them.
+  // Other websites open in a browser cannot read the per-launch secret, and the Host check
+  // stops DNS-rebinding tricks.
+  const trusted = (req) => !!secret && req.headers['x-app-secret'] === secret && req.headers.host === `127.0.0.1:${listenPort}`;
+  const json = (res, code, obj) => {
+    res.writeHead(code, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+    res.end(JSON.stringify(obj));
+  };
+  async function aiRoute(req, res, p) {
+    if (!ai) return json(res, 404, { error: 'AI subtitles are not available here.' });
+    if (!trusted(req)) return json(res, 403, { error: 'forbidden' });
+    let body = {};
+    if (req.method === 'POST') {
+      let raw = '';
+      for await (const d of req) {
+        raw += d;
+        if (raw.length > 8192) return json(res, 413, { error: 'too large' });
+      }
+      try {
+        body = JSON.parse(raw || '{}');
+      } catch (e) {
+        return json(res, 400, { error: 'bad request' });
+      }
+    }
+    try {
+      if (p === '/ai/status') return json(res, 200, ai.status());
+      if (p === '/ai/key' && req.method === 'POST') return json(res, 200, await ai.setKey(body.key));
+      if (p === '/ai/token' && req.method === 'POST') return json(res, 200, await ai.token(body.lang, body.failedModel));
+      return json(res, 404, { error: 'not found' });
+    } catch (e) {
+      return json(res, e.status || 500, { code: e.code || 'error', error: e.error || 'Something went wrong with AI subtitles.' });
+    }
+  }
+
   const server = http.createServer((req, res) => {
     const u = new URL(req.url, 'http://localhost');
     const p = u.pathname;
+    if (p.startsWith('/ai/')) return void aiRoute(req, res, p);
     if (p === '/__bridge/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
       res.write(': hi\n\n');
@@ -200,7 +236,12 @@ function start({ www, data, version, onExit, onMode, onOpenUrl, port }) {
     res.writeHead(200, { 'Content-Type': MIME[path.extname(f)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
     fs.createReadStream(f).pipe(res);
   });
-  return new Promise((resolve) => server.listen(port || 0, '127.0.0.1', () => resolve(server.address().port)));
+  return new Promise((resolve) =>
+    server.listen(port || 0, '127.0.0.1', () => {
+      listenPort = server.address().port;
+      resolve(listenPort);
+    })
+  );
 }
 
 module.exports = { start };
