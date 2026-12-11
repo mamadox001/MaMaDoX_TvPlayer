@@ -11,18 +11,38 @@ const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 // for automated tests only: point the app at a local stand-in for Google's service
 const BASE = process.env.MAMADOX_GEMINI_TEST_URL || '';
 
+// A key can be built into the app (builtin-key.dat, made by build-windows.sh from the
+// GEMINI_API_KEY variable, never committed). It is only scrambled, not secret: anyone who
+// unpacks the app can recover it. A viewer's own key, if saved, is used instead.
+const PAD = 'MaMaDoX-TvPlayer';
+function builtinKey() {
+  try {
+    const b = fs.readFileSync(path.join(__dirname, 'builtin-key.dat'));
+    let out = '';
+    for (let i = 0; i < b.length; i++) out += String.fromCharCode(b[i] ^ PAD.charCodeAt(i % PAD.length));
+    return out.trim();
+  } catch (e) {
+    return '';
+  }
+}
+
 function create({ data, protect }) {
   // protect: { encrypt(str) -> Buffer, decrypt(Buffer) -> str } (Electron safeStorage), or null
   const file = path.join(data, 'gemini-key.bin');
+  const builtin = builtinKey();
   let modelIndex = 0;
 
-  function readKey() {
+  function ownKey() {
     try {
       const b = fs.readFileSync(file);
       return protect ? protect.decrypt(b) : b.toString('utf8');
     } catch (e) {
       return '';
     }
+  }
+
+  function readKey() {
+    return ownKey() || builtin;
   }
 
   function writeKey(key) {
@@ -69,7 +89,7 @@ function create({ data, protect }) {
   }
 
   return {
-    status: () => ({ hasKey: !!readKey(), model: MODELS[modelIndex], encrypted: !!protect }),
+    status: () => ({ hasKey: !!readKey(), ownKey: !!ownKey(), builtin: !!builtin, model: MODELS[modelIndex], encrypted: !!protect }),
 
     /** Saves a key after checking it with Google; an empty key removes it. */
     async setKey(key) {
@@ -78,7 +98,7 @@ function create({ data, protect }) {
         writeKey('');
         return { ok: true };
       }
-      if (!/^[A-Za-z0-9_-]{20,200}$/.test(key)) throw { status: 400, code: 'badkey', error: 'That does not look like an API key. Copy it again from Google AI Studio.' };
+      if (!/^[A-Za-z0-9._-]{20,200}$/.test(key)) throw { status: 400, code: 'badkey', error: 'That does not look like an API key. Copy it again from Google AI Studio.' };
       try {
         await mint(key, 'en');
       } catch (e) {

@@ -8,9 +8,11 @@ import { SettingsPage } from '../pages/settings.js';
 import { AiSubtitles, SubtitleBox, AiKey, LANGUAGES, langName } from './subtitles.js';
 
 let hasKey = null;
+let keyInfo = {};
 async function refreshKey() {
   try {
-    hasKey = !!(await AiKey.status()).hasKey;
+    keyInfo = await AiKey.status();
+    hasKey = !!keyInfo.hasKey;
   } catch (e) {
     hasKey = false;
   }
@@ -23,14 +25,14 @@ export async function setupKey() {
   const key = await askText(
     'Gemini API key',
     'AI subtitles use your own Google Gemini API key. Create one for free at aistudio.google.com/apikey. It is stored encrypted on this computer and only used to translate what you watch.',
-    { secret: true, placeholder: 'AIza…', ok: 'Check and save' }
+    { secret: true, placeholder: 'AIza… or AQ.…', ok: 'Check and save' }
   );
   if (!key) return false;
   const box = progress('Checking the key');
   try {
     await AiKey.save(key);
     box.close();
-    hasKey = true;
+    await refreshKey();
     toast('Gemini API key saved');
     return true;
   } catch (e) {
@@ -139,27 +141,29 @@ function aiMenu(page) {
 
 SettingsPage.groups.push((sp) => {
   const s = settings();
+  const own = !!keyInfo.ownKey;
+  const builtin = !!keyInfo.builtin;
   const keyRow = sp.row(
-    'Gemini API key',
-    hasKey ? 'Saved on this computer. Choose to replace or remove it.' : 'Needed for AI subtitles. You pay Google directly; about $0.30 per hour of watching.',
-    hasKey ? 'Saved' : 'Not set',
+    own ? 'Your Gemini API key' : builtin ? 'Gemini API key' : 'Gemini API key',
+    own ? 'Your own key is saved on this computer and used instead of the built-in one.' : builtin ? 'This app comes with a key, so subtitles work right away. You can use your own key instead.' : 'Needed for AI subtitles. About $0.30 per hour of watching, paid to Google.',
+    own ? 'Your key' : builtin ? 'Built in' : 'Not set',
     async () => {
-      if (!hasKey) {
+      if (!own) {
         if (await setupKey()) sp.paint();
         return;
       }
-      sheet('Gemini API key', [
-        { label: 'Replace the key', icon: 'edit', action: async () => (await setupKey()) && sp.paint() },
+      sheet('Your Gemini API key', [
+        { label: 'Replace my key', icon: 'edit', action: async () => (await setupKey()) && sp.paint() },
         {
-          label: 'Remove the key',
+          label: builtin ? 'Remove my key (use the built-in one)' : 'Remove my key',
           icon: 'trash',
           danger: true,
           action: async () => {
             await AiKey.remove().catch(() => {});
-            hasKey = false;
-            s.aiSubs = false;
-            sp.set('aiSubs', false);
-            toast('Gemini API key removed');
+            await refreshKey();
+            if (!hasKey) sp.set('aiSubs', false);
+            else sp.paint();
+            toast('Your key was removed');
           },
         },
       ]);

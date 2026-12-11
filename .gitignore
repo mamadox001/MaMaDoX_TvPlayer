@@ -20,3 +20,6 @@ Thumbs.db
 desktop/node_modules/
 desktop/www/
 desktop/.data/
+
+# built-in Gemini key, never commit
+desktop/builtin-key.dat
