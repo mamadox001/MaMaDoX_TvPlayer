@@ -341,3 +341,13 @@
 .setup-right.typing .phone { display: none; }
 .setup-right.typing .setup-kbd { display: block; }
 .kbd-title { color: var(--mute); font-size: 24px; margin-bottom: 16px; }
+/* AI live subtitles */
+.ai-subs { position: absolute; left: 240px; right: 240px; bottom: 96px; text-align: center; z-index: 3; display: none; }
+.ai-subs.on { display: block; }
+.ai-line { display: table; margin: 0 auto 8px; padding: 4px 22px 6px; background: rgba(6, 10, 18, 0.78); border-radius: 10px; font-size: 46px; font-weight: 700; line-height: 1.25; color: #fff; white-space: nowrap; }
+.ai-line.ai-notice { font-size: 30px; font-weight: 400; color: var(--paper); white-space: normal; border: 2px solid var(--line); }
+.badge.badge-ai { background: var(--phosphor, #48D6E0); color: var(--ink, #0b1220); }
+.dialog.dialog-ask { width: 1040px; }
+.ask-field { margin: 26px 0 24px; padding: 18px 22px; min-height: 76px; background: var(--panel); border-radius: 14px; font-size: 32px; word-break: break-all; color: var(--paper); }
+.banner.show ~ .ai-subs, .osd.show ~ .ai-subs { bottom: 390px; }
+.ai-subs { transition: bottom 0.25s; z-index: 5; }

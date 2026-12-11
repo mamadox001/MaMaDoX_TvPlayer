@@ -10,6 +10,7 @@ import { Session, Playlists, activate, syncPlaylist, syncGuide, refreshAccount, 
 import { checkPin } from './access.js';
 import { go } from './nav.js';
 import { SetupScreen } from './setup.js';
+import { aiSettingsRows } from '../ai/ui.js';
 
 const onOff = (v) => (v ? 'On' : 'Off');
 const AGENTS = [
@@ -48,6 +49,7 @@ export class SettingsScreen extends Screen {
       { id: 'playlists', label: 'Playlists', icon: 'list' },
       { id: 'player', label: 'Player', icon: 'play' },
       { id: 'live', label: 'Live TV', icon: 'tv' },
+      { id: 'ai', label: 'AI subtitles', icon: 'subs' },
       { id: 'guide', label: 'TV guide', icon: 'guide' },
       { id: 'cats', label: 'Categories', icon: 'eye' },
       { id: 'look', label: 'Appearance', icon: 'settings' },
@@ -176,6 +178,10 @@ export class SettingsScreen extends Screen {
       { label: 'When the app opens', sub: 'Where MaMaDoX TvPlayer starts.', value: start[s.startOn], icon: 'history', action: () => this.choose('When the app opens', 'startOn', [{ value: 'home', label: 'Home' }, { value: 'live', label: 'Live TV' }, { value: 'last', label: 'Last channel, full screen' }]) },
       { label: 'Hide empty categories', value: onOff(s.hideEmptyCats), icon: 'eyeOff', action: () => this.set('hideEmptyCats', !s.hideEmptyCats) },
     ];
+  }
+
+  rows_ai() {
+    return aiSettingsRows(this);
   }
 
   rows_guide() {

@@ -12,6 +12,8 @@ import { playChannel, playCatchup, playMovie, playEpisode, openExternal, useExte
 import { liveCats, catLocked } from './livecats.js';
 import { NumberEntry } from './numentry.js';
 import { go } from './nav.js';
+import { AiSubtitles, aiOn, aiLang, langName } from '../ai/subtitles.js';
+import { aiMenu, aiMenuItem, toggleAi } from '../ai/ui.js';
 
 const ASPECTS = [
   { value: 'fit', label: 'Fit to screen' },
@@ -61,9 +63,15 @@ export class PlayerScreen extends Screen {
     this.spinner = h('div.pl-spin', null, h('div.spin'));
     this.subs = h('div.pl-subs.bidi');
     this.errBox = h('div.pl-error');
+    this.ai = new AiSubtitles((st) => {
+      if (st === 'connecting' && this.aiWas === 'off') this.ai.box.notice('Starting AI subtitles');
+      this.aiWas = st;
+    });
+    this.aiWas = 'off';
     this.el.append(this.spinner, this.subs, this.errBox);
     if (this.isLive) this.buildLive();
     else this.buildVod();
+    this.el.appendChild(this.ai.box.el); // after the banner, so CSS can lift it above
     this.num = new NumberEntry(this.el, (n) => this.jumpTo(n));
     this.offs = [
       Video.on('state', () => this.onState()),
@@ -73,11 +81,14 @@ export class PlayerScreen extends Screen {
         this.subs.textContent = t;
       }),
       Video.on('error', () => this.onError()),
+      // every new stream (zapping, retry, next episode) gets a fresh AI session
+      Video.on('open', () => setTimeout(() => App.top() === this && this.ai.follow(), 0)),
     ];
     this.ticker = setInterval(() => this.tick(), 1000);
   }
 
   destroy() {
+    this.ai.detach();
     for (const f of this.offs) f();
     clearInterval(this.ticker);
     clearTimeout(this.osdTimer);
@@ -90,6 +101,7 @@ export class PlayerScreen extends Screen {
   enter(params, back) {
     if (!back) this.start();
     else this.onState();
+    this.ai.follow();
     if (this.isLive) {
       this.guideOff && this.guideOff();
       this.guideOff = Session.guide.onUpdate((id) => {
@@ -100,6 +112,7 @@ export class PlayerScreen extends Screen {
   }
 
   leave() {
+    this.ai.detach();
     this.saveProgress(true);
     this.num.cancel();
     if (this.guideOff) this.guideOff();
@@ -228,6 +241,7 @@ export class PlayerScreen extends Screen {
     const hgt = Video.h;
     if (hgt) b.push(`<span class="badge">${hgt >= 2000 ? '4K' : hgt >= 1000 ? '1080p' : hgt >= 700 ? '720p' : hgt + 'p'}</span>`);
     if (Session.lib && this.ch && Session.lib.isFav('live', this.ch.id)) b.push('<span class="badge badge-fav">Favorite</span>');
+    if (aiOn()) b.push(`<span class="badge badge-ai">AI ${aiLang().slice(0, 2).toUpperCase()}</span>`);
     this.bBadge.innerHTML = b.join('');
   }
 
@@ -357,6 +371,9 @@ export class PlayerScreen extends Screen {
       case 'okLong':
       case 'menu':
         this.optionsMenu();
+        return true;
+      case 'green':
+        toggleAi(this);
         return true;
       case 'fav':
       case 'yellow': {
@@ -584,6 +601,9 @@ export class PlayerScreen extends Screen {
       case 'audio':
         this.trackMenu('audio');
         return true;
+      case 'green':
+        toggleAi(this);
+        return true;
       case 'subs':
         this.trackMenu('text');
         return true;
@@ -649,6 +669,7 @@ export class PlayerScreen extends Screen {
 
   trackMenu(kind) {
     const tracks = Video.loadTracks().filter((t) => t.kind === kind && (kind !== 'text' || t.renderable !== false));
+    if (kind === 'text' && !tracks.length) return aiMenu(this);
     if (!tracks.length) {
       App.toast(kind === 'audio' ? 'This stream has one audio track' : 'This stream has no subtitles the player can show');
       return;
@@ -666,6 +687,7 @@ export class PlayerScreen extends Screen {
       for (const t of tracks) if (t.selected) Video.track(t.index, false);
       this.subs.textContent = '';
     } });
+    if (kind === 'text') items.push(aiMenuItem(this));
     new Menu(kind === 'audio' ? 'Audio' : 'Subtitles', items).open();
   }
 
@@ -700,6 +722,7 @@ export class PlayerScreen extends Screen {
     }
     items.push({ label: 'Audio', icon: 'audio', action: () => this.trackMenu('audio') });
     items.push({ label: 'Subtitles', icon: 'subs', action: () => this.trackMenu('text') });
+    items.push({ label: 'AI live subtitles', value: aiOn() ? langName(aiLang()) : 'Off', icon: 'subs', action: () => setTimeout(() => aiMenu(this), 0) });
     items.push({ label: 'Picture', value: (ASPECTS.find((a) => a.value === settings().aspect) || ASPECTS[0]).label, icon: 'aspect', action: () => this.aspectMenu() });
     items.push({ label: 'Sleep timer', value: this.sleepAt ? `${Math.max(1, Math.round((this.sleepAt - Date.now()) / 60000))} min` : 'Off', icon: 'moon', action: () => this.sleepMenu() });
     items.push({ label: 'Stream info', icon: 'info', action: () => this.streamInfo() });

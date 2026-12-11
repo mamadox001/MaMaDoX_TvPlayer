@@ -68,6 +68,9 @@ export const DEFAULT_SETTINGS = {
   refreshHours: 24,
   startOn: 'home', // home | live | last
   hideEmptyCats: true,
+  aiSubs: false, // AI live subtitles (Gemini Live Translate)
+  aiLang: 'en',
+  aiDelay: 0, // ms, positive shows subtitles later
 };
 
 export function settings() {

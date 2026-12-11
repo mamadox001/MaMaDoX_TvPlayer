@@ -46,6 +46,7 @@ final class Bridge {
     void shutdown() {
         for (AtomicBoolean c : cancels.values()) c.set(true);
         jobs.shutdownNow();
+        aiJobs.shutdownNow();
         if (phone != null) phone.stop();
     }
 
@@ -351,6 +352,70 @@ final class Bridge {
                     act.player.command(new JSONObject(json));
                 } catch (Exception e) {
                     Log.w(MainActivity.TAG, "player json", e);
+                }
+            }
+        });
+    }
+
+    // ------------------------------------------------------------ AI subtitles
+
+    /** Token requests must not wait behind a long playlist sync. */
+    private final ExecutorService aiJobs = Executors.newSingleThreadExecutor();
+    private AiKeys aiKeys;
+
+    private synchronized AiKeys aiKeys() {
+        if (aiKeys == null) aiKeys = new AiKeys(act);
+        return aiKeys;
+    }
+
+    @JavascriptInterface
+    public String aiStatus() {
+        try {
+            return aiKeys().status().toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    private void aiAnswer(String ev, String id, JSONObject ok, Throwable err) {
+        try {
+            JSONObject o = ok != null ? ok : new JSONObject();
+            o.put("t", "ai");
+            o.put("ev", ev);
+            o.put("id", id);
+            o.put("ok", err == null);
+            if (err != null) {
+                o.put("code", err instanceof com.iptvplayer.core.GeminiToken.Failure ? ((com.iptvplayer.core.GeminiToken.Failure) err).code : "error");
+                o.put("error", err.getMessage() == null ? "AI subtitles are not available right now." : err.getMessage());
+            }
+            act.emit(o);
+        } catch (Exception ignored) { }
+    }
+
+    /** Answers with an {t:'ai', ev:'token', id} event. */
+    @JavascriptInterface
+    public void aiToken(final String id, final String lang, final String failedModel) {
+        aiJobs.execute(new Runnable() {
+            public void run() {
+                try {
+                    aiAnswer("token", id, aiKeys().token(lang, failedModel), null);
+                } catch (Throwable t) {
+                    aiAnswer("token", id, null, t);
+                }
+            }
+        });
+    }
+
+    /** Checks the key with Google, then saves it; an empty key removes the saved one. */
+    @JavascriptInterface
+    public void aiSetKey(final String id, final String key) {
+        aiJobs.execute(new Runnable() {
+            public void run() {
+                try {
+                    aiKeys().setKey(key);
+                    aiAnswer("key", id, null, null);
+                } catch (Throwable t) {
+                    aiAnswer("key", id, null, t);
                 }
             }
         });

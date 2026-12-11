@@ -253,6 +253,10 @@ export const Native = {
   /** Phone only: 'portrait', 'landscape' or 'auto'. */
   setOrientation: (m) => call('setOrientation', m),
   phoneSetup: (start) => call('phoneSetup', !!start) || '',
+  // AI subtitles: answers arrive as {t:'ai', ev:'token'|'key', id} events
+  aiStatus: () => parse(call('aiStatus'), {}),
+  aiToken: (id, lang, failedModel) => call('aiToken', id, lang, failedModel || ''),
+  aiSetKey: (id, key) => call('aiSetKey', id, key || ''),
 };
 
 /** URL of a file written by native jobs. */

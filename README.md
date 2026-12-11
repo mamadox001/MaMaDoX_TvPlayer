@@ -30,6 +30,10 @@ the interface is a web page inside the app, drawn by the TV's GPU.
 - **TV guide**: grid guide by category with a now line, catch-up marks and a live preview.
 - **Movies and series**: poster grids with sorting, details, resume where you stopped,
   seasons and episodes, next episode autoplay, trailers (YouTube).
+- **AI live subtitles**: what is said on a live channel (or catch-up) is translated into
+  subtitles in one of 14 languages with Google Gemini Live Translate, timed to the picture.
+  Green key or Menu during playback; Settings > AI subtitles. While it is on, the channel's
+  sound is sent to Google.
 - **Search** across channels, movies and series, with voice search where the TV supports it.
 - **Parental control**: adult categories locked with a PIN.
 - **External player** option (VLC, MX Player…) for formats the TV cannot play.
@@ -59,6 +63,7 @@ To update later, install a newer APK over the old one: your playlists and settin
 | Live, full screen | Hold OK, or Menu | Catch-up, audio, subtitles, picture, sleep timer, stream info |
 | Live, full screen | Blue | Previous channel |
 | Live | Yellow | Add or remove a favorite |
+| Live and catch-up, full screen | Green | AI live subtitles on or off |
 | Live | Guide | TV guide |
 | Movies and series | Left / Right | Seek (hold to go faster) |
 
@@ -73,6 +78,11 @@ sudo apt install nodejs npm default-jdk-headless aapt dalvik-exchange zipalign a
 npm install
 ./build.sh            # writes build/MaMaDoX-TvPlayer-<version>.apk and build/MaMaDoX-TvPlayer-Phone-<version>.apk
 ```
+
+**AI subtitles key**: set `GEMINI_API_KEY` when building to put a Gemini API key into the TV
+app (`GEMINI_API_KEY=... ./build.sh`). It is generated into the build folder only and never
+committed, but it is only scrambled: anyone who unpacks the APK can recover it, so use a key
+with a spending limit. Without it, viewers enter their own key in Settings.
 
 Raise `android:versionCode` and `android:versionName` in `android/AndroidManifest.xml`
 before building an update.

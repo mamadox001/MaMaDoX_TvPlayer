@@ -17,6 +17,8 @@ import android.view.View;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
 
+import com.iptvplayer.core.TapProxy;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -68,6 +70,13 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
     private boolean everPlayed;      // this stream reached "prepared" at least once
     private int startGen;            // invalidates queued starts
     private boolean waitingSurface;
+    // AI subtitles: the stream goes through a local relay that hands its sound to AiAudio
+    private TapProxy tap;
+    private AiAudio ai;
+    private String playUrl;
+    private boolean aiCapture;
+    private int aiLeadMs = 1500;
+    private static final Map<String, String> NO_HEADERS = new HashMap<>();
 
     /**
      * MediaPlayer.release() can block for a long time on some boxes (a stuck HLS download),
@@ -123,6 +132,11 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
                 case "aspect": aspect = c.optString("mode", "fit"); layoutVideo(); break;
                 case "volume": setVolume((float) c.optDouble("v", 1)); break;
                 case "track": selectTrack(c.optInt("index", -1), c.optBoolean("on", true)); break;
+                case "ai":
+                    aiCapture = c.optBoolean("capture", false);
+                    aiLeadMs = c.optInt("lead", aiLeadMs);
+                    if (ai != null) ai.capture(aiCapture, aiLeadMs);
+                    break;
                 default: Log.w(MainActivity.TAG, "unknown player cmd " + cmd);
             }
         } catch (Throwable t) {
@@ -149,6 +163,20 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
         }
         if (o.has("rect")) setRect(o.optJSONArray("rect"));
         if (o.has("aspect")) aspect = o.optString("aspect", "fit");
+        closeAi();
+        playUrl = url;
+        if (o.optBoolean("tap", false) && url.matches("(?i)^https?://.+")) {
+            try {
+                if (tap == null) tap = new TapProxy();
+                ai = new AiAudio(act, session);
+                playUrl = tap.wrap(url, headers, ai);
+                ai.capture(aiCapture, aiLeadMs);
+            } catch (Throwable t) {
+                Log.w(MainActivity.TAG, "ai relay", t);
+                closeAi();
+                playUrl = url;
+            }
+        }
         retries = 0;
         everPlayed = false;
         videoW = videoH = 0;
@@ -212,7 +240,9 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
             mp.setAudioAttributes(new AudioAttributes.Builder()
                     .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE).build());
-            mp.setDataSource(act, Uri.parse(url), headers);
+            if (ai != null) ai.restart();
+            // through the relay the provider's headers are added by the relay itself
+            mp.setDataSource(act, Uri.parse(ai != null ? playUrl : url), ai != null ? NO_HEADERS : headers);
             if (surfaceReady) mp.setDisplay(surface.getHolder());
             mp.setScreenOnWhilePlaying(true);
             mp.setVolume(volume, volume);
@@ -233,8 +263,15 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
         }
     };
 
+    private void closeAi() {
+        if (ai != null) ai.close();
+        ai = null;
+        if (tap != null) tap.detach();
+    }
+
     void stop() {
         releasePlayer();
+        closeAi();
         url = null;
         showSurface(false);
         setState("idle");
@@ -252,6 +289,7 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
 
     void release() {
         releasePlayer();
+        closeAi();
         url = null;
         abandonFocus();
     }
@@ -433,6 +471,7 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
 
     private void setState(String s) {
         state = s;
+        if (ai != null) ai.running(prepared && !buffering && "playing".equals(s));
         updateSnapshot();
         try {
             JSONObject o = new JSONObject();
@@ -465,6 +504,7 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
             o.put("w", videoW);
             o.put("h", videoH);
             o.put("buf", bufferPct);
+            o.put("tap", ai != null);
             if (mp != null && prepared) {
                 try {
                     o.put("pos", mp.getCurrentPosition());
