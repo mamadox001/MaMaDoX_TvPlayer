@@ -45,6 +45,12 @@ await sleep(500);
 await pickRow('AI live subtitles');
 await sleep(500);
 await shot(page, 'ai-menu');
+// timing: Right twice on the Timing row, without leaving the sheet
+await key(page, 'down', 2);
+await key(page, 'right', 2);
+console.log('timing row:', await text('.ov .mrow.is-focused .mrow-val'), '| toast:', await text('.toast'));
+await key(page, 'left', 2);
+await key(page, 'up', 2);
 await pickRow('Translate into');
 await sleep(400);
 await pickRow('French');

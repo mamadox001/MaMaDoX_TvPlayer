@@ -63,3 +63,10 @@ body.desktop ::-webkit-scrollbar-thumb { background: var(--line); border-radius:
 .ai-status { position: absolute; right: 20px; bottom: 20px; font-size: 13px; color: var(--paper); background: rgba(14, 27, 44, 0.85); border-radius: 14px; padding: 6px 12px; opacity: 0; transition: opacity 0.2s; pointer-events: none; z-index: 3; }
 .ai-status.show { opacity: 1; }
 .dlg-field { margin-top: 14px; }
+.ai-timing { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); display: none; align-items: center; background: rgba(14, 27, 44, 0.94); border: 1px solid var(--line); border-radius: 16px; padding: 8px; z-index: 6; max-width: 92%; }
+.ai-timing.show { display: flex; }
+.ai-tbtn { min-width: 40px; height: 40px; margin: 0 3px; border-radius: 10px; border: 0; background: var(--panel); color: var(--paper); font: 700 18px/1 var(--text); padding: 0 10px; cursor: pointer; }
+.ai-tbtn:hover { background: var(--signal); color: var(--ink); }
+.ai-tmid { padding: 0 14px; min-width: 260px; text-align: center; }
+.ai-ttext { font: 700 16px/1.3 var(--text); color: var(--paper); }
+.ai-tsub { font-size: 12px; line-height: 1.35; color: var(--mute, #9aa6b8); margin-top: 2px; }

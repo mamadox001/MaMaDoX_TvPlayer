@@ -70,7 +70,7 @@ final class AiAudio implements TapProxy.Tee, TsDemux.Listener, Pcm16k.Sink {
     // ------------------------------------------------------------ control (UI thread)
 
     synchronized void capture(boolean on, int leadMs) {
-        leadUs = Math.max(0, Math.min(6000, leadMs)) * 1000L;
+        leadUs = Math.max(-5000, Math.min(8000, leadMs)) * 1000L; // negative: later than the picture
         if (closed || on == capture) return;
         capture = on;
         if (on) {

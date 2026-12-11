@@ -6,7 +6,7 @@ import { Keyboard } from '../ui/keyboard.js';
 import { Video } from '../player/video.js';
 import { isAndroid } from '../native.js';
 import { settings } from '../store.js';
-import { LANGUAGES, TIMINGS, langName, timingLabel, aiOn, aiLang, aiCanRead, setAi, setLang, setDelay, AiKey } from './subtitles.js';
+import { LANGUAGES, TIMINGS, langName, timingLabel, aiOn, aiLang, aiCanRead, setAi, setLang, setDelay, AiKey, learnedLatency } from './subtitles.js';
 
 const PRIVACY = "Uses Google Gemini. While it is on, the channel's sound is sent to Google to be translated.";
 
@@ -15,7 +15,7 @@ function chooseLang() {
 }
 
 function chooseTiming() {
-  return pick('Subtitle timing', TIMINGS.map((ms) => ({ value: ms, label: timingLabel(ms), sub: ms ? '' : 'Subtitles appear with the speech' })), settings().aiDelay || 0, { sub: 'Move subtitles if they come too early or too late.' });
+  return pick('Subtitle timing', TIMINGS.map((ms) => ({ value: ms, label: timingLabel(ms), sub: ms ? '' : 'Subtitles appear with the speech' })), settings().aiDelay || 0, { sub: `Automatic allows ${Math.round(learnedLatency() / 100) / 10} s for the translation, measured as you watch. Move subtitles if they still come too early or too late.` });
 }
 
 /** Switches AI subtitles on or off from the player. */
@@ -42,9 +42,17 @@ export function aiMenu(page) {
         page.ai.follow();
       }
     }) },
-    { label: 'Timing', value: timingLabel(settings().aiDelay || 0), icon: 'history', action: () => chooseTiming().then((v) => v !== undefined && setDelay(v)) },
+    { id: 'timing', label: 'Timing', sub: 'Left: earlier. Right: later. OK: all choices.', value: timingLabel(settings().aiDelay || 0), icon: 'history', action: () => chooseTiming().then((v) => v !== undefined && setDelay(v)) },
   ];
-  new Menu('AI live subtitles', items).open();
+  // Left and Right move the subtitles by a quarter second while you watch
+  const nudge = (it, step) => {
+    if (!it || it.id !== 'timing') return;
+    const ms = Math.max(-3000, Math.min(5000, (settings().aiDelay || 0) + step));
+    setDelay(ms);
+    it.value = timingLabel(ms);
+    App.toast('Subtitles: ' + (ms ? timingLabel(ms).toLowerCase() : 'automatic timing'));
+  };
+  new Menu('AI live subtitles', items, { onLeft: (it) => nudge(it, -250), onRight: (it) => nudge(it, 250) }).open();
 }
 
 /** The menu row offered in the player's Subtitles list. */

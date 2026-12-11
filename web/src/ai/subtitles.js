@@ -29,14 +29,57 @@ export const LANGUAGES = [
 export const langName = (code) => (LANGUAGES.find((l) => l[0] === code) || [code, code])[1];
 
 /** Timing choices: positive values show subtitles later. */
-export const TIMINGS = [-1500, -1000, -500, 0, 500, 1000, 1500, 2000, 3000];
+export const TIMINGS = [-3000, -2500, -2000, -1500, -1000, -750, -500, -250, 0, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000];
 export const timingLabel = (ms) => (!ms ? 'Automatic' : `${ms > 0 ? 'Later' : 'Earlier'} by ${Math.abs(ms) / 1000} s`);
 
 const RENEW_MS = 8.5 * 60 * 1000; // sessions end at about 10 minutes: open a fresh one before that
 const MAX_LINE = 42;
 const CLEAR_MS = 4000;
 const BACKOFF = [1000, 2000, 4000, 8000, 15000];
-const LEAD_MS = 1500; // sound goes out this far ahead of the picture, the time translation takes
+const LEAD_MS = 1500; // sound goes out this far ahead of the picture until the real delay is measured
+
+/**
+ * Learns how long Gemini takes: from the first loud chunk after a pause to the first words
+ * that come back. The median of recent measures decides how far ahead sound is sent.
+ */
+class LatencyMeter {
+  constructor() {
+    this.samples = [];
+    this.quiet = 0;
+    this.onset = 0;
+  }
+  sent(rms) {
+    if (rms < 0.008) this.quiet++;
+    else {
+      if (this.quiet >= 6) this.onset = Date.now();
+      this.quiet = 0;
+    }
+  }
+  text() {
+    if (!this.onset) return;
+    const d = Date.now() - this.onset;
+    this.onset = 0;
+    if (d < 300 || d > 8000) return;
+    this.samples.push(d);
+    if (this.samples.length > 9) this.samples.shift();
+  }
+  get value() {
+    if (this.samples.length < 3) return LEAD_MS;
+    const s = this.samples.slice().sort((a, b) => a - b);
+    return Math.max(600, Math.min(4000, s[s.length >> 1]));
+  }
+}
+const meter = new LatencyMeter();
+let sentLead = 0;
+const leadNow = () => meter.value - (settings().aiDelay || 0);
+/** Tells the native side how far ahead to send sound, when it changed noticeably. */
+function pushLead(force) {
+  const l = leadNow();
+  if (!isAndroid || (!force && Math.abs(l - sentLead) < 200)) return;
+  sentLead = l;
+  if (current && current.status !== 'off') Native.player({ cmd: 'ai', capture: true, lead: l });
+}
+export const learnedLatency = () => meter.value;
 const VOD_EXT = /\.(mp4|mkv|avi|mov|m4v|webm|wmv|flv)(\?|$)/i;
 
 export const aiOn = () => !!settings().aiSubs;
@@ -315,7 +358,8 @@ export class AiSubtitles {
   /** Native side (or, in a desktop browser, the page's own video element) starts or stops sending sound. */
   capture(on) {
     if (isAndroid) {
-      Native.player({ cmd: 'ai', capture: !!on, lead: LEAD_MS - (settings().aiDelay || 0) });
+      sentLead = leadNow();
+      Native.player({ cmd: 'ai', capture: !!on, lead: sentLead });
       return;
     }
     if (!on) return stopTap();
@@ -326,7 +370,12 @@ export class AiSubtitles {
 
   handlers(gen) {
     return {
-      text: (t) => gen === this.gen && this.box.add(t),
+      text: (t) => {
+        if (gen !== this.gen) return;
+        meter.text();
+        pushLead(false);
+        this.box.add(t);
+      },
       turnEnd: () => gen === this.gen && this.box.breakLine(),
       goAway: () => gen === this.gen && this.renew(gen),
       dropped: (why) => gen === this.gen && this.dropped(gen, why),
@@ -389,6 +438,7 @@ export class AiSubtitles {
   chunk(b64, rms) {
     if (this.status === 'off' || this.status === 'error' || this.status === 'stopped') return;
     this.lastChunk = Date.now();
+    meter.sent(rms);
     if (rms < 1e-5) {
       this.silentFor += 100;
       if (this.silentFor === 8000 && !this.heard) this.box.notice('No sound is reaching AI subtitles from this channel.');
@@ -472,5 +522,5 @@ export function setLang(code) {
 export function setDelay(ms) {
   settings().aiDelay = ms;
   saveSettings();
-  if (isAndroid && current && current.status !== 'off') Native.player({ cmd: 'ai', capture: true, lead: LEAD_MS - ms });
+  pushLead(true);
 }

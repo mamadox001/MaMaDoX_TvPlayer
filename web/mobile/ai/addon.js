@@ -5,7 +5,9 @@ import { settings, saveSettings } from '../../src/store.js';
 import { Nav, sheet, toast, askText, progress, confirm } from '../ui.js';
 import { PlayerPage } from '../pages/player.js';
 import { SettingsPage } from '../pages/settings.js';
-import { AiSubtitles, SubtitleBox, AiKey, LANGUAGES, langName } from './subtitles.js';
+import { AiSubtitles, SubtitleBox, AiKey, LANGUAGES, langName, delayMs, setDelayMs, timingText } from './subtitles.js';
+
+const STEP = 250; // ms per press of [ or ]
 
 let hasKey = null;
 let keyInfo = {};
@@ -60,10 +62,14 @@ PlayerPage.hooks.push((what, page) => {
     });
     page.topExtra.appendChild(page.aiBtn);
     page.ai = new AiSubtitles(page.aiBox, (s) => paintState(page, s));
+    window.__aiSubs = page.ai; // for diagnostics and tests
     page.aiKeyHandler = (e) => {
       if (Nav.top() !== page || Nav.overlays.length) return;
       if (e.key === 'c' || e.key === 'C') toggle(page);
+      else if (e.key === '[' || e.key === '-') nudge(page, -STEP);
+      else if (e.key === ']' || e.key === '=' || e.key === '+') nudge(page, STEP);
     };
+    buildTiming(page);
     paintState(page, 'off');
   } else if (what === 'enter') {
     document.addEventListener('keydown', page.aiKeyHandler);
@@ -113,6 +119,53 @@ async function toggle(page) {
   toast(on ? `AI subtitles on: ${langName(settings().aiLang || 'en')}` : 'AI subtitles off');
 }
 
+// ------------------------------------------------------------------ timing
+
+/** A small bar over the picture: earlier / later / automatic, also driven by [ and ]. */
+function buildTiming(page) {
+  const btn = (label, title, fn) => {
+    const b = h('button.ai-tbtn', { type: 'button', text: label, title });
+    b.addEventListener('click', (e) => {
+      e.stopPropagation();
+      fn();
+    });
+    return b;
+  };
+  page.aiTimingText = h('div.ai-ttext');
+  page.aiTimingSub = h('div.ai-tsub');
+  page.aiTiming = h(
+    'div.ai-timing',
+    null,
+    btn('−', 'Show subtitles earlier ( [ )', () => nudge(page, -STEP)),
+    h('div.ai-tmid', null, page.aiTimingText, page.aiTimingSub),
+    btn('+', 'Show subtitles later ( ] )', () => nudge(page, STEP)),
+    btn('Auto', 'Back to automatic timing', () => nudge(page, 0, true)),
+    btn('✕', 'Close', () => page.aiTiming.classList.remove('show'))
+  );
+  page.aiTiming.addEventListener('click', (e) => e.stopPropagation());
+  page.el.appendChild(page.aiTiming);
+}
+
+function showTiming(page) {
+  const ms = delayMs();
+  const ai = page.ai;
+  page.aiTimingText.textContent = 'Subtitles: ' + timingText(ms);
+  const auto = Math.round(ai.meter.value / 100) / 10;
+  page.aiTimingSub.textContent =
+    ai.mode === 'ahead' || ai.status === 'off'
+      ? `Automatic timing allows ${auto} s for the translation. Use − and + (or [ and ]) to fine-tune.`
+      : 'This stream is read as it plays, so subtitles can only be moved later.';
+  page.aiTiming.classList.add('show');
+  clearTimeout(page.aiTimingTimer);
+  page.aiTimingTimer = setTimeout(() => page.aiTiming.classList.remove('show'), 6000);
+}
+
+function nudge(page, step, reset) {
+  setDelayMs(reset ? 0 : delayMs() + step);
+  showTiming(page);
+  page.kick && page.kick();
+}
+
 function aiMenu(page) {
   const s = settings();
   const items = [
@@ -121,6 +174,12 @@ function aiMenu(page) {
       sub: 'Live translation of what is being said, by Google Gemini',
       icon: 'subs',
       action: () => toggle(page),
+    },
+    {
+      label: 'Adjust timing',
+      sub: 'Subtitles ' + timingText(delayMs()) + '. Keys [ and ] also work.',
+      icon: 'history',
+      action: () => showTiming(page),
     },
   ];
   for (const [code, name] of LANGUAGES) {
@@ -177,6 +236,14 @@ SettingsPage.groups.push((sp) => {
       sp.set('aiSubs', !s.aiSubs);
     }, 'subs'),
     sp.row('Subtitle language', null, langName(s.aiLang || 'en'), () => sp.choose('Subtitle language', 'aiLang', Object.fromEntries(LANGUAGES)), 'subs'),
+    sp.row('Subtitle timing', 'Automatic times subtitles to the speech. In the player, [ and ] move them earlier or later.', timingText(delayMs()), () => {
+      const opts = {};
+      for (const ms of [-2000, -1500, -1000, -500, -250, 0, 250, 500, 1000, 1500, 2000, 3000]) opts[ms] = ms ? timingText(ms) : 'Automatic';
+      sheet('Subtitle timing', Object.keys(opts).sort((a, b) => a - b).map((k) => ({ label: opts[k], on: +k === delayMs(), action: () => {
+        setDelayMs(+k);
+        sp.paint();
+      } })));
+    }, 'history'),
     keyRow,
   ]);
 });
