@@ -31,6 +31,27 @@ function create({ data, protect }) {
   const file = path.join(data, 'gemini-key.bin');
   const builtin = builtinKey();
   let modelIndex = 0;
+  // Token times must be in Google's time. A PC clock that is off (often a wrong time zone)
+  // would make every token "expire in the past", so the app reads Google's clock instead.
+  let skewMs = 0;
+  let skewKnown = false;
+
+  async function syncClock() {
+    try {
+      const ctl = new AbortController();
+      const t = setTimeout(() => ctl.abort(), 8000);
+      const r = await fetch((BASE || 'https://generativelanguage.googleapis.com/') + 'v1alpha/models?pageSize=1', { method: 'GET', signal: ctl.signal });
+      clearTimeout(t);
+      const d = Date.parse(r.headers.get('date') || '');
+      if (!isNaN(d)) {
+        // Date has 1 s resolution: aim at the middle of that second
+        skewMs = d + 500 - Date.now();
+        skewKnown = true;
+      }
+    } catch (e) {
+      /* no answer: keep the PC clock */
+    }
+  }
 
   function ownKey() {
     try {
@@ -63,10 +84,21 @@ function create({ data, protect }) {
   }
 
   async function mint(key, lang) {
+    try {
+      return await mintOnce(key, lang);
+    } catch (e) {
+      if (!/expire_?time|in the future|in the past/i.test(String((e && e.message) || e))) throw e;
+      await syncClock(); // the clock moved, or the first check failed: read Google's again
+      return mintOnce(key, lang);
+    }
+  }
+
+  async function mintOnce(key, lang) {
     const ai = new GoogleGenAI({ apiKey: key, httpOptions: BASE ? { apiVersion: 'v1alpha', baseUrl: BASE } : { apiVersion: 'v1alpha' } });
     const model = MODELS[modelIndex];
     const config = liveConfig(lang);
-    const now = Date.now();
+    if (!skewKnown) await syncClock();
+    const now = Date.now() + skewMs;
     const token = await ai.authTokens.create({
       config: {
         uses: 1, // one session per token
@@ -83,6 +115,7 @@ function create({ data, protect }) {
   function explain(e) {
     const m = String((e && e.message) || e || '');
     if (/API[_ ]?key|API_KEY_INVALID|PERMISSION_DENIED|401|403/i.test(m)) return { status: 401, code: 'badkey', error: 'Google refused this API key. Check that it is a Gemini API key and that it is active.' };
+    if (/expire_?time|in the future/i.test(m)) return { status: 400, code: 'clock', error: "Your computer's clock is wrong. In Windows Settings, turn on Set time automatically and Set time zone automatically, then try again." };
     if (/quota|RESOURCE_EXHAUSTED|429/i.test(m)) return { status: 429, code: 'quota', error: 'Your Gemini quota is used up for now. Try again later or check your plan in Google AI Studio.' };
     if (/ENOTFOUND|ECONN|ETIMEDOUT|fetch failed|network/i.test(m)) return { status: 503, code: 'offline', error: 'The app could not reach Google. Check the internet connection.' };
     return { status: 502, code: 'error', error: 'Google answered: ' + m.slice(0, 200) };
@@ -92,6 +125,9 @@ function create({ data, protect }) {
     status: () => ({ hasKey: !!readKey(), ownKey: !!ownKey(), builtin: !!builtin, model: MODELS[modelIndex], encrypted: !!protect }),
 
     /** Saves a key after checking it with Google; an empty key removes it. */
+    /** For tests: how far the PC clock is from Google's. */
+    clockSkew: () => skewMs,
+
     async setKey(key) {
       key = String(key || '').trim();
       if (!key) {

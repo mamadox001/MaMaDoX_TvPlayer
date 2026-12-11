@@ -23,13 +23,19 @@ const server = http.createServer((req, res) => {
         res.writeHead(400, { 'Content-Type': 'application/json' });
         return res.end(JSON.stringify({ error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }));
       }
-      tokens++;
       let cfg = {};
       try {
         cfg = JSON.parse(body);
       } catch (e) {
         /* empty */
       }
+      // like Google: token times are checked against the server's clock
+      if (!(Date.parse(cfg.expireTime) > Date.now())) {
+        log({ ev: 'token-expired', expireTime: cfg.expireTime });
+        res.writeHead(400, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ error: { code: 400, message: 'expire_time must be in the future', status: 'INVALID_ARGUMENT' } }));
+      }
+      tokens++;
       log({ ev: 'token', n: tokens, body: cfg });
       res.writeHead(200, { 'Content-Type': 'application/json' });
       return res.end(JSON.stringify({ name: 'auth_tokens/test' + tokens }));
