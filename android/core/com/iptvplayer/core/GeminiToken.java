@@ -20,6 +20,13 @@ import java.util.regex.Pattern;
 public final class GeminiToken {
     public static final String[] MODELS = {"gemini-4-live-translate", "gemini-3.5-live-translate-preview"};
     public static final String BASE = "https://generativelanguage.googleapis.com/";
+    /** Live Translate takes ephemeral tokens on v1beta; v1alpha is the fallback. */
+    public static final String[] VERSIONS = {"v1beta", "v1alpha"};
+    private static volatile int versionIndex = 0;
+
+    public static String version() {
+        return VERSIONS[versionIndex];
+    }
     private static final Pattern LANG = Pattern.compile("^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$");
     private static final Pattern KEY = Pattern.compile("^[A-Za-z0-9._-]{20,200}$");
 
@@ -65,24 +72,33 @@ public final class GeminiToken {
 
     /** Returns the token name ("auth_tokens/..."). base is BASE, or a local stand-in in tests. */
     public static String mint(String base, String key, String model, String lang) throws IOException {
-        try {
-            return mintOnce(base, key, model, lang);
-        } catch (Failure f) {
-            // the answer carried Google's time (see mintOnce): try again with it
-            if (!"clock".equals(f.code)) throw f;
-            return mintOnce(base, key, model, lang);
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return mintOnce(base, key, model, lang);
+            } catch (Failure f) {
+                if (attempt >= 2) throw f;
+                // the answer carried Google's time (see mintOnce): try again with it
+                if ("clock".equals(f.code)) continue;
+                // this API version does not offer tokens here: use the other one
+                if ("noapi".equals(f.code) && versionIndex < VERSIONS.length - 1) {
+                    versionIndex++;
+                    continue;
+                }
+                throw f;
+            }
         }
     }
 
     private static String mintOnce(String base, String key, String model, String lang) throws IOException {
         long now = System.currentTimeMillis() + skewMs;
-        String body = "{\"expireTime\":\"" + iso(now + 30 * 60 * 1000L) + "\",\"newSessionExpireTime\":\"" + iso(now + 60 * 1000L)
+        // the token must outlive the session (up to an hour); a new session must start within a minute
+        String body = "{\"expireTime\":\"" + iso(now + 65 * 60 * 1000L) + "\",\"newSessionExpireTime\":\"" + iso(now + 60 * 1000L)
                 + "\",\"uses\":1,\"bidiGenerateContentSetup\":" + setupJson(model, lang) + "}";
         HttpURLConnection c;
         int code;
         String text;
         try {
-            c = (HttpURLConnection) new URL(base + "v1alpha/auth_tokens").openConnection();
+            c = (HttpURLConnection) new URL(base + version() + "/auth_tokens").openConnection();
             c.setConnectTimeout(12000);
             c.setReadTimeout(15000);
             c.setRequestMethod("POST");
@@ -120,8 +136,10 @@ public final class GeminiToken {
             throw new Failure("badkey", "Google refused the Gemini API key.");
         if (code == 429 || all.contains("RESOURCE_EXHAUSTED") || all.toLowerCase(Locale.US).contains("quota"))
             throw new Failure("quota", "The Gemini quota is used up for now. Try again later.");
-        if (all.matches("(?s).*(model|not found|not supported|unsupported).*") && code == 404)
+        if (code == 404 && all.matches("(?s).*[Mm]odel.*"))
             throw new Failure("model", "Google does not offer this model: " + msg);
+        if (code == 404)
+            throw new Failure("noapi", "Google does not offer AI subtitle tokens here: " + msg);
         throw new Failure("error", "Google answered " + code + (msg.length() > 0 ? ": " + msg : ""));
     }
 

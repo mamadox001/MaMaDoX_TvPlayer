@@ -32,10 +32,13 @@ export const langName = (code) => (LANGUAGES.find((l) => l[0] === code) || [code
 export const TIMINGS = [-3000, -2500, -2000, -1500, -1000, -750, -500, -250, 0, 250, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000];
 export const timingLabel = (ms) => (!ms ? 'Automatic' : `${ms > 0 ? 'Later' : 'Earlier'} by ${Math.abs(ms) / 1000} s`);
 
-const RENEW_MS = 8.5 * 60 * 1000; // sessions end at about 10 minutes: open a fresh one before that
+// Gemini 4 Live Translate sessions last an hour, older models about 10 minutes: a fresh
+// session opens before that (and whenever Google announces the end with goAway).
+const renewMs = (model) => (/gemini-4/.test(model || '') ? 55 : 8.5) * 60 * 1000;
+const IDLE_MS = 60000; // no sound for this long (paused, silent): close, reopen when sound returns
 const MAX_LINE = 42;
 const CLEAR_MS = 4000;
-const BACKOFF = [1000, 2000, 4000, 8000, 15000];
+const BACKOFF = [1000, 2000, 4000, 8000, 15000, 30000]; // then every 30 s, for as long as it takes
 const LEAD_MS = 1500; // sound goes out this far ahead of the picture until the real delay is measured
 
 /**
@@ -164,8 +167,15 @@ export class SubtitleBox {
       let line = '';
       const words = paras[p].trim().split(' ');
       for (let i = 0; i < words.length; i++) {
-        const word = words[i];
+        let word = words[i];
         if (!word) continue;
+        while (word.length > MAX_LINE) {
+          // a very long word (a link, a run of characters) is cut so it stays on screen
+          if (line) lines.push(line);
+          lines.push(word.slice(0, MAX_LINE));
+          word = word.slice(MAX_LINE);
+          line = '';
+        }
         if (line && (line + ' ' + word).length > MAX_LINE) {
           lines.push(line);
           line = word;
@@ -383,22 +393,34 @@ export class AiSubtitles {
   }
 
   connect(gen) {
+    if (this.connecting === gen) return;
+    this.connecting = gen;
     new LiveClient(aiLang(), this.handlers(gen)).connect().then(
       (live) => {
+        if (this.connecting === gen) this.connecting = 0;
         if (gen !== this.gen) return live.close();
         this.live = live;
         this.failures = 0;
+        this.lastSent = Date.now();
         const q = this.queue.splice(0);
         for (let i = 0; i < q.length; i++) live.send(q[i]);
         this.state('on');
         clearTimeout(this.renewTimer);
-        this.renewTimer = setTimeout(() => this.renew(gen), RENEW_MS);
+        this.renewTimer = setTimeout(() => this.renew(gen), renewMs(live.model));
       },
       (e) => {
+        if (this.connecting === gen) this.connecting = 0;
         if (gen !== this.gen) return;
         if (e.code === 'nokey') return this.fail('AI subtitles need a Gemini API key. Add one in Settings.', true);
         if (e.code === 'badkey') return this.fail('Google refused the Gemini API key. Check it in Settings.', true);
-        if (e.code === 'quota') return this.fail('The Gemini quota is used up for now. Try again later.', true);
+        if (e.code === 'quota') {
+          // the quota comes back with time: try again in a minute
+          this.box.notice('The Gemini quota is used up for now. AI subtitles try again every minute.');
+          this.state('reconnecting');
+          clearTimeout(this.retryTimer);
+          this.retryTimer = setTimeout(() => gen === this.gen && this.connect(gen), 60000);
+          return;
+        }
         this.dropped(gen, e.message);
       }
     );
@@ -416,7 +438,7 @@ export class AiSubtitles {
         this.live = next;
         setTimeout(() => old && old.close(), 1500);
         clearTimeout(this.renewTimer);
-        this.renewTimer = setTimeout(() => this.renew(gen), RENEW_MS);
+        this.renewTimer = setTimeout(() => this.renew(gen), renewMs(next.model));
       },
       () => {
         this.renewing = false; // keep the old session; the drop handler takes over if it ends
@@ -428,8 +450,8 @@ export class AiSubtitles {
     if (gen !== this.gen) return;
     if (this.live) this.live.close();
     this.live = null;
-    const wait = BACKOFF[this.failures++];
-    if (wait === undefined) return this.fail('AI subtitles stopped: the connection to Google keeps failing.', false);
+    const wait = BACKOFF[Math.min(this.failures++, BACKOFF.length - 1)];
+    if (this.failures === 4) this.box.notice('AI subtitles lost the connection to Google. Reconnecting…');
     this.state('reconnecting');
     clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => gen === this.gen && this.connect(gen), wait);
@@ -446,6 +468,12 @@ export class AiSubtitles {
       this.silentFor = 0;
       this.heard = true;
     }
+    if (this.status === 'idle') {
+      // sound is back after a pause: open a session again
+      this.state('connecting');
+      this.connect(this.gen);
+    }
+    this.lastSent = Date.now();
     if (this.live && this.live.open) this.live.send(b64);
     else {
       this.queue.push(b64);
@@ -455,11 +483,21 @@ export class AiSubtitles {
 
   format(state, codec) {
     if (state === 'unsupported') this.box.notice(`This TV cannot decode the channel's sound (${codec}) for AI subtitles.`);
+    if (state === 'unavailable') {
+      this.warned = true;
+      this.box.notice('This channel only plays without AI subtitles, so they are off for it.');
+    }
   }
 
   /** Nothing arrives while the picture plays: the stream is encrypted or has no usable sound. */
   check(gen) {
-    if (gen !== this.gen || this.warned) return;
+    if (gen !== this.gen) return;
+    // nothing to translate for a while: close the session instead of keeping it open
+    if (this.live && this.status === 'on' && Date.now() - this.lastSent > IDLE_MS) {
+      this.closeLive();
+      this.state('idle');
+    }
+    if (this.warned) return;
     if (Video.state !== 'playing' || Video.buffering) {
       this.lastChunk = Date.now();
       return;
@@ -508,6 +546,14 @@ export class AiSubtitles {
     if (current === this) current = null;
   }
 }
+
+// the app went to the background: nothing plays, so close everything; start again on return
+events.on('lifecycle', (m) => {
+  if (!current) return;
+  const c = current;
+  if (m.state === 'background') c.stop();
+  else if (m.state === 'resume') setTimeout(() => current === c && c.follow(), 1500);
+});
 
 export function setAi(on) {
   settings().aiSubs = !!on;

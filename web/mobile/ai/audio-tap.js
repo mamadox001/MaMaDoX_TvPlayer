@@ -82,7 +82,18 @@ let ready = null;
  * same audio graph, so the speakers are unaffected.
  */
 export async function startTap(video, onChunk) {
-  if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' });
+  if (!ctx) {
+    ctx = new AudioContext({ latencyHint: 'interactive' });
+    // the video's sound now runs through this context: never let it stay paused
+    // (sound device changes, sleep, focus rules can suspend it)
+    const wake = () => {
+      if (ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});
+    };
+    ctx.onstatechange = () => setTimeout(wake, 200);
+    document.addEventListener('visibilitychange', wake);
+    window.addEventListener('focus', wake);
+    video.addEventListener('play', wake);
+  }
   if (!ready) {
     const url = URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
     ready = ctx.audioWorklet.addModule(url);

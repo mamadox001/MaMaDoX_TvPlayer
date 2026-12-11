@@ -204,7 +204,7 @@ SettingsPage.groups.push((sp) => {
   const builtin = !!keyInfo.builtin;
   const keyRow = sp.row(
     own ? 'Your Gemini API key' : builtin ? 'Gemini API key' : 'Gemini API key',
-    own ? 'Your own key is saved on this computer and used instead of the built-in one.' : builtin ? 'This app comes with a key, so subtitles work right away. You can use your own key instead.' : 'Needed for AI subtitles. About $0.30 per hour of watching, paid to Google.',
+    own ? 'Your own key is saved on this computer and used instead of the built-in one.' : builtin ? 'This app comes with a key, so subtitles work right away. You can use your own key instead.' : 'Needed for AI subtitles. Google bills the key for the sound it translates; see your plan in Google AI Studio.',
     own ? 'Your key' : builtin ? 'Built in' : 'Not set',
     async () => {
       if (!own) {

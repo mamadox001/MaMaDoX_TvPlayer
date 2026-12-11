@@ -567,6 +567,25 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
         }
         releasePlayer();
         if (resumeAt > 0) startMs = resumeAt;
+        // AI subtitles must never cost a channel: if it did not start through the relay,
+        // play it directly (without subtitles) before anything else
+        if (ai != null && !everPlayed) {
+            Log.w(MainActivity.TAG, "stream did not start through the AI relay, playing it directly");
+            closeAi();
+            playUrl = url;
+            try {
+                JSONObject o = new JSONObject();
+                o.put("state", "unavailable");
+                o.put("codec", "");
+                o.put("t", "ai");
+                o.put("ev", "format");
+                o.put("session", session);
+                act.emit(o);
+            } catch (Exception ignored) { }
+            setState("reconnecting");
+            act.ui.post(retry);
+            return;
+        }
         // A stream that played and then dropped is worth several reconnects. One that never
         // started gets a short second chance (servers often still count the previous
         // connection right after zapping), then the page can try the other format quickly.

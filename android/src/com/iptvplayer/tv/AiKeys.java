@@ -14,7 +14,9 @@ import org.json.JSONObject;
  * tokens locked to one model and one language.
  */
 final class AiKeys {
-    static final String WS = "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained";
+    static String ws() {
+        return "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage." + GeminiToken.version() + ".GenerativeService.BidiGenerateContentConstrained";
+    }
     private static final String PAD = "MaMaDoX-TvPlayer";
     private final SharedPreferences prefs;
     private final String builtin;
@@ -61,12 +63,23 @@ final class AiKeys {
         }
         if (k.length() == 0) throw new GeminiToken.Failure("nokey", "Add a Gemini API key in Settings.");
         lang = GeminiToken.safeLang(lang);
-        String token = GeminiToken.mint(GeminiToken.BASE, k, model, lang);
+        String token;
+        try {
+            token = GeminiToken.mint(GeminiToken.BASE, k, model, lang);
+        } catch (GeminiToken.Failure f) {
+            // not offered to this key or region: the next model, once
+            if (!"model".equals(f.code)) throw f;
+            synchronized (this) {
+                if (modelIndex < GeminiToken.MODELS.length - 1) modelIndex++;
+                model = GeminiToken.MODELS[modelIndex];
+            }
+            token = GeminiToken.mint(GeminiToken.BASE, k, model, lang);
+        }
         JSONObject o = new JSONObject();
         o.put("token", token);
         o.put("model", model);
         o.put("setup", GeminiToken.setupJson(model, lang));
-        o.put("ws", WS);
+        o.put("ws", ws());
         return o;
     }
 

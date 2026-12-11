@@ -129,11 +129,14 @@ public final class TapProxy implements Runnable {
         s.setSoTimeout(60000);
         InputStream in = new BufferedInputStream(s.getInputStream());
         String req = readLine(in);
-        String range = null;
+        String range = null, playerUa = null;
         String line;
         while ((line = readLine(in)).length() > 0) {
             int c = line.indexOf(':');
-            if (c > 0 && line.substring(0, c).trim().equalsIgnoreCase("range")) range = line.substring(c + 1).trim();
+            if (c <= 0) continue;
+            String name = line.substring(0, c).trim();
+            if (name.equalsIgnoreCase("range")) range = line.substring(c + 1).trim();
+            else if (name.equalsIgnoreCase("user-agent")) playerUa = line.substring(c + 1).trim();
         }
         OutputStream out = s.getOutputStream();
         String[] parts = req.split(" ");
@@ -164,7 +167,8 @@ public final class TapProxy implements Runnable {
         if (range != null && !range.equals("bytes=0-")) h.put("Range", range);
         Http.Resp r;
         try {
-            r = Http.get(upstream, t.ua, 15000, 30000, h);
+            // with no identity chosen in the app, the provider sees the player's own, as without the relay
+            r = Http.get(upstream, t.ua != null ? t.ua : playerUa, 15000, 30000, h);
         } catch (IOException e) {
             status(out, 502, "text/plain");
             return;

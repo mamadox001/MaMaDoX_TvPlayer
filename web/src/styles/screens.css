@@ -344,7 +344,7 @@
 /* AI live subtitles */
 .ai-subs { position: absolute; left: 240px; right: 240px; bottom: 96px; text-align: center; z-index: 3; display: none; }
 .ai-subs.on { display: block; }
-.ai-line { display: table; margin: 0 auto 8px; padding: 4px 22px 6px; background: rgba(6, 10, 18, 0.78); border-radius: 10px; font-size: 46px; font-weight: 700; line-height: 1.25; color: #fff; white-space: nowrap; }
+.ai-line { unicode-bidi: plaintext; display: table; margin: 0 auto 8px; padding: 4px 22px 6px; background: rgba(6, 10, 18, 0.78); border-radius: 10px; font-size: 46px; font-weight: 700; line-height: 1.25; color: #fff; white-space: nowrap; }
 .ai-line.ai-notice { font-size: 30px; font-weight: 400; color: var(--paper); white-space: normal; border: 2px solid var(--line); }
 .badge.badge-ai { background: var(--phosphor, #48D6E0); color: var(--ink, #0b1220); }
 .dialog.dialog-ask { width: 1040px; }

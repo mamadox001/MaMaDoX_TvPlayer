@@ -25,10 +25,13 @@ export const LANGUAGES = [
 ];
 export const langName = (code) => (LANGUAGES.find((l) => l[0] === code) || [code, code])[1];
 
-const RENEW_MS = 8.5 * 60 * 1000; // sessions end at about 10 minutes: start a fresh one before that
+// Gemini 4 Live Translate sessions last an hour, older models about 10 minutes: a fresh
+// session opens before that (and whenever Google announces the end with goAway).
+const renewMs = (model) => (/gemini-4/.test(model || '') ? 55 : 8.5) * 60 * 1000;
+const IDLE_MS = 60000; // no sound for this long (paused, silent): close, reopen when sound returns
 const MAX_LINE = 42;
 const CLEAR_MS = 4000;
-const BACKOFF = [1000, 2000, 4000, 8000, 15000];
+const BACKOFF = [1000, 2000, 4000, 8000, 15000, 30000]; // then every 30 s, for as long as it takes
 const DEFAULT_LATENCY = 1500; // until measured: how long Gemini takes to send words back
 
 /** Viewer's timing correction in ms: positive shows subtitles later, negative earlier. */
@@ -132,8 +135,15 @@ export class SubtitleBox {
     const lines = [];
     for (const para of this.text.split('\n')) {
       let line = '';
-      for (const word of para.trim().split(' ')) {
+      for (let word of para.trim().split(' ')) {
         if (!word) continue;
+        while (word.length > MAX_LINE) {
+          // a very long word (a link, a run of characters) is cut so it stays on screen
+          if (line) lines.push(line);
+          lines.push(word.slice(0, MAX_LINE));
+          word = word.slice(MAX_LINE);
+          line = '';
+        }
         if (line && (line + ' ' + word).length > MAX_LINE) {
           lines.push(line);
           line = word;
@@ -182,7 +192,8 @@ class LiveTranslate {
   async connect() {
     const t = await helper('/ai/token', { lang: this.lang, failedModel: LiveTranslate.badModel || '' });
     this.model = t.model;
-    const ai = new GoogleGenAI({ apiKey: t.token, httpOptions: t.baseUrl ? { apiVersion: 'v1alpha', baseUrl: t.baseUrl } : { apiVersion: 'v1alpha' } });
+    const v = t.apiVersion || 'v1beta';
+    const ai = new GoogleGenAI({ apiKey: t.token, httpOptions: t.baseUrl ? { apiVersion: v, baseUrl: t.baseUrl } : { apiVersion: v } });
     const opened = new Promise((resolve, reject) => {
       this.resolveOpen = resolve;
       this.rejectOpen = reject;
@@ -350,6 +361,8 @@ export class AiSubtitles {
   }
 
   async connect(gen) {
+    if (this.connecting === gen) return;
+    this.connecting = gen;
     try {
       const live = await new LiveTranslate(this.lang, {
         text: (t) => gen === this.gen && this.text(t),
@@ -360,15 +373,26 @@ export class AiSubtitles {
       if (gen !== this.gen) return live.close();
       this.live = live;
       this.failures = 0;
+      this.lastSent = Date.now();
       for (const c of this.queue.splice(0)) live.send(c);
       this.state('on');
       clearTimeout(this.renewTimer);
-      this.renewTimer = setTimeout(() => this.renew(gen), RENEW_MS);
+      this.renewTimer = setTimeout(() => this.renew(gen), renewMs(live.model));
     } catch (e) {
       if (gen !== this.gen) return;
       if (e.code === 'nokey') return this.fail('Add your Gemini API key in Settings to use AI subtitles.', true);
       if (e.code === 'badkey') return this.fail('Your Gemini API key was refused. Check it in Settings.', true);
+      if (e.code === 'quota') {
+        // the quota comes back with time: try again in a minute
+        this.box.notice('The Gemini quota is used up for now. AI subtitles try again every minute.');
+        this.state('reconnecting');
+        clearTimeout(this.retryTimer);
+        this.retryTimer = setTimeout(() => gen === this.gen && this.connect(gen), 60000);
+        return;
+      }
       this.dropped(gen, e.message);
+    } finally {
+      if (this.connecting === gen) this.connecting = 0;
     }
   }
 
@@ -388,7 +412,7 @@ export class AiSubtitles {
       this.live = next;
       setTimeout(() => old && old.close(), 1500);
       clearTimeout(this.renewTimer);
-      this.renewTimer = setTimeout(() => this.renew(gen), RENEW_MS);
+      this.renewTimer = setTimeout(() => this.renew(gen), renewMs(next.model));
     } catch (e) {
       /* keep the old session; the drop handler takes over if it ends */
     } finally {
@@ -400,8 +424,8 @@ export class AiSubtitles {
     if (gen !== this.gen) return;
     if (this.live) this.live.close();
     this.live = null;
-    const wait = BACKOFF[this.failures++];
-    if (wait === undefined) return this.fail('AI subtitles stopped: the connection keeps failing. ' + (why || ''), false);
+    const wait = BACKOFF[Math.min(this.failures++, BACKOFF.length - 1)];
+    if (this.failures === 4) this.box.notice('AI subtitles lost the connection to Google. Reconnecting…');
     this.state('reconnecting');
     clearTimeout(this.retryTimer);
     this.retryTimer = setTimeout(() => gen === this.gen && this.connect(gen), wait);
@@ -410,6 +434,11 @@ export class AiSubtitles {
   /** Every 50 ms: hands Gemini the sound that is due. */
   release(gen) {
     if (gen !== this.gen) return;
+    // nothing to translate for a while (paused, silent): close the session instead of keeping it open
+    if (this.live && this.status === 'on' && Date.now() - this.lastSent > IDLE_MS) {
+      this.closeLive();
+      this.state('idle');
+    }
     const v = this.video;
     if (!v) return;
     const now = v.currentTime;
@@ -452,6 +481,12 @@ export class AiSubtitles {
       this.heard = true;
     }
     if (Video.state !== 'playing') return; // paused or buffering: nothing to translate
+    if (this.status === 'idle') {
+      // sound is back after a pause: open a session again
+      this.state('connecting');
+      this.connect(gen);
+    }
+    this.lastSent = Date.now();
     if (this.live && this.live.open) this.live.send(pcm);
     else {
       this.queue.push(pcm);

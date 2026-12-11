@@ -79,6 +79,14 @@ await key(page, 'ok');
 await sleep(600);
 await shot(page, 'settings-picker');
 await key(page, 'back');
+// AI subtitles section (Playlists, Player, Live TV, AI subtitles)
+await key(page, 'left');
+await key(page, 'down', 2);
+await sleep(500);
+await shot(page, 'settings-ai');
+console.log('AI settings:', await page.evaluate(() => [...document.querySelectorAll('.settings .st-opts .orow')].map((r) => r.querySelector('.orow-label').textContent + ' = ' + r.querySelector('.orow-val').textContent).join(' | ')));
+await key(page, 'up', 2);
+await key(page, 'right');
 await key(page, 'left');
 await key(page, 'up');
 await key(page, 'right');

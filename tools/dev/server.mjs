@@ -136,7 +136,7 @@ let devAiKey = '';
 const aiSetup = (model, lang) => ({ model: 'models/' + model, generationConfig: { responseModalities: ['AUDIO'], translationConfig: { targetLanguageCode: lang, echoTargetLanguage: true } }, outputAudioTranscription: {} });
 async function aiMint(key, model, lang) {
   const now = Date.now();
-  const r = await fetch(AI_BASE + 'v1alpha/auth_tokens', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ expireTime: new Date(now + 1800e3).toISOString(), newSessionExpireTime: new Date(now + 60e3).toISOString(), uses: 1, bidiGenerateContentSetup: aiSetup(model, lang) }) });
+  const r = await fetch(AI_BASE + 'v1beta/auth_tokens', { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body: JSON.stringify({ expireTime: new Date(now + 3900e3).toISOString(), newSessionExpireTime: new Date(now + 60e3).toISOString(), uses: 1, bidiGenerateContentSetup: aiSetup(model, lang) }) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw Object.assign(new Error('Google refused the Gemini API key.'), { code: /key/i.test(JSON.stringify(j)) ? 'badkey' : 'error' });
   return j.name;
@@ -147,7 +147,7 @@ async function aiToken(id, lang, failed) {
   lang = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : 'en';
   try {
     const token = await aiMint(devAiKey || process.env.GEMINI_TEST_KEY || 'AIzaTEST_valid_key_000000000000000000', model, lang);
-    const ws = AI_BASE.replace(/^http/, 'ws') + 'ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained';
+    const ws = AI_BASE.replace(/^http/, 'ws') + 'ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
     emit({ t: 'ai', ev: 'token', id, ok: true, token, model, setup: JSON.stringify(aiSetup(model, lang)), ws });
   } catch (e) {
     emit({ t: 'ai', ev: 'token', id, ok: false, code: e.code || 'offline', error: e.message });

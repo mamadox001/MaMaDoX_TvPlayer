@@ -29,6 +29,18 @@ const server = http.createServer((req, res) => {
       } catch (e) {
         /* empty */
       }
+      // optional failures, to test the fallbacks
+      if (process.env.NO_V1BETA && /v1beta/.test(req.url)) {
+        log({ ev: 'token-404-version', url: req.url });
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ error: { code: 404, message: 'Method not found.', status: 'NOT_FOUND' } }));
+      }
+      const m = cfg.bidiGenerateContentSetup && cfg.bidiGenerateContentSetup.model;
+      if (process.env.BAD_MODELS && m && process.env.BAD_MODELS.split(',').some((b) => m.endsWith(b))) {
+        log({ ev: 'token-404-model', model: m });
+        res.writeHead(404, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ error: { code: 404, message: `models/${m.replace('models/', '')} is not found for API version, or is not supported for bidiGenerateContent.`, status: 'NOT_FOUND' } }));
+      }
       // like Google: token times are checked against the server's clock
       if (!(Date.parse(cfg.expireTime) > Date.now())) {
         log({ ev: 'token-expired', expireTime: cfg.expireTime });

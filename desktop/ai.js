@@ -83,18 +83,36 @@ function create({ data, protect }) {
     };
   }
 
+  // Live Translate takes ephemeral tokens on v1beta; v1alpha is the fallback
+  const VERSIONS = ['v1beta', 'v1alpha'];
+  let versionIndex = 0;
+  const http = () => (BASE ? { apiVersion: VERSIONS[versionIndex], baseUrl: BASE } : { apiVersion: VERSIONS[versionIndex] });
+
   async function mint(key, lang) {
-    try {
-      return await mintOnce(key, lang);
-    } catch (e) {
-      if (!/expire_?time|in the future|in the past/i.test(String((e && e.message) || e))) throw e;
-      await syncClock(); // the clock moved, or the first check failed: read Google's again
-      return mintOnce(key, lang);
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await mintOnce(key, lang);
+      } catch (e) {
+        const m = String((e && e.message) || e);
+        if (attempt >= 2) throw e;
+        if (/expire_?time|in the future|in the past/i.test(m)) {
+          await syncClock(); // the clock moved, or the first check failed: read Google's again
+          continue;
+        }
+        if (/404|NOT_FOUND|not found/i.test(m)) {
+          // not offered to this key: the next model, or the other API version
+          if (/model/i.test(m) && modelIndex < MODELS.length - 1) modelIndex++;
+          else if (versionIndex < VERSIONS.length - 1) versionIndex++;
+          else throw e;
+          continue;
+        }
+        throw e;
+      }
     }
   }
 
   async function mintOnce(key, lang) {
-    const ai = new GoogleGenAI({ apiKey: key, httpOptions: BASE ? { apiVersion: 'v1alpha', baseUrl: BASE } : { apiVersion: 'v1alpha' } });
+    const ai = new GoogleGenAI({ apiKey: key, httpOptions: http() });
     const model = MODELS[modelIndex];
     const config = liveConfig(lang);
     if (!skewKnown) await syncClock();
@@ -102,14 +120,15 @@ function create({ data, protect }) {
     const token = await ai.authTokens.create({
       config: {
         uses: 1, // one session per token
-        expireTime: new Date(now + 30 * 60 * 1000).toISOString(),
+        // the token must outlive the session (up to an hour); a new session must start within a minute
+        expireTime: new Date(now + 65 * 60 * 1000).toISOString(),
         newSessionExpireTime: new Date(now + 60 * 1000).toISOString(),
         // lock the token to this model and setup, so it is useless for anything else
         liveConnectConstraints: { model, config },
-        httpOptions: BASE ? { apiVersion: 'v1alpha', baseUrl: BASE } : { apiVersion: 'v1alpha' },
+        httpOptions: http(),
       },
     });
-    return { token: token.name, model, config, baseUrl: BASE || undefined };
+    return { token: token.name, model, config, apiVersion: VERSIONS[versionIndex], baseUrl: BASE || undefined };
   }
 
   function explain(e) {
@@ -124,10 +143,10 @@ function create({ data, protect }) {
   return {
     status: () => ({ hasKey: !!readKey(), ownKey: !!ownKey(), builtin: !!builtin, model: MODELS[modelIndex], encrypted: !!protect }),
 
-    /** Saves a key after checking it with Google; an empty key removes it. */
     /** For tests: how far the PC clock is from Google's. */
     clockSkew: () => skewMs,
 
+    /** Saves a key after checking it with Google; an empty key removes it. */
     async setKey(key) {
       key = String(key || '').trim();
       if (!key) {
