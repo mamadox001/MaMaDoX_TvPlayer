@@ -22,6 +22,8 @@ import { SearchScreen } from './screens/search.js';
 import { SettingsScreen } from './screens/settings.js';
 import { Reminders } from './data/reminders.js';
 import { setLang, installTranslation } from './i18n/index.js';
+import { startSync } from './data/sync.js';
+import './screens/backup.js';
 
 // the interface language comes first: everything after it is drawn translated
 setLang(settings().uiLang || 'auto');
@@ -61,7 +63,12 @@ export function applySettings() {
 window.__applySettings = applySettings;
 window.__startHome = () => startHome();
 
+let syncStarted = false;
 export function startHome() {
+  if (!syncStarted) {
+    syncStarted = true;
+    startSync(); // only when turned on in Settings > Backup and sync
+  }
   App.reset(new HomeScreen());
   const s = settings();
   if (s.startOn === 'live') go('live', {});

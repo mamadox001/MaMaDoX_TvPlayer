@@ -42,6 +42,9 @@ export class Library {
     const i = l.indexOf(id);
     if (i >= 0) l.splice(i, 1);
     else l.unshift(id);
+    // when it changed, so TVs that sync agree on the latest choice
+    const ft = this.d.favT || (this.d.favT = {});
+    (ft[type] || (ft[type] = {}))[id] = [Date.now(), i < 0 ? 1 : 0];
     this.save();
     return i < 0;
   }
@@ -66,6 +69,7 @@ export class Library {
     if (i >= 0) r.splice(i, 1);
     r.unshift(id);
     if (r.length > 40) r.length = 40;
+    this.d.recentT = Date.now();
     this.d.lastChannel = id;
     this.save();
   }

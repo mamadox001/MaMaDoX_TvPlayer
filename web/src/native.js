@@ -253,6 +253,14 @@ export const Native = {
   /** Phone only: 'portrait', 'landscape' or 'auto'. */
   setOrientation: (m) => call('setOrientation', m),
   phoneSetup: (start) => call('phoneSetup', !!start) || '',
+  phoneOffer: (json) => call('phoneOffer', json),
+  // TVs on the same Wi-Fi: answers arrive as {t:'sync'} events
+  syncStatus: () => parse(call('syncStatus'), {}),
+  syncEnable: (on) => call('syncEnable', !!on),
+  syncShare: (data, full) => call('syncShare', data, full),
+  syncUnpair: (peer) => call('syncUnpair', peer),
+  syncPair: (id, peer, step, code) => call('syncPair', id, peer, step, code || ''),
+  syncFetch: (id, peer, what) => call('syncFetch', id, peer, what),
   /** Address (with its unlock code) of a phone page: 'gemini'. */
   phoneLink: (page) => call('phoneLink', page) || '',
   // AI subtitles: answers arrive as {t:'ai', ev:'token'|'key', id} events

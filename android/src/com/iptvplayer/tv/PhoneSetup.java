@@ -110,6 +110,38 @@ final class PhoneSetup implements Runnable {
         String query = path.indexOf('?') >= 0 ? path.substring(path.indexOf('?') + 1) : "";
         String route = path.indexOf('?') >= 0 ? path.substring(0, path.indexOf('?')) : path;
         boolean authed = ("&" + query + "&").contains("&t=" + token + "&");
+        if ("/backup".equals(route) || "/backup/file".equals(route) || "/restore".equals(route)) {
+            if (!authed) {
+                send(out, 404, "Scan the code on the TV again.");
+                return;
+            }
+            if ("/backup/file".equals(route)) {
+                byte[] b = offer.getBytes("UTF-8");
+                String day = new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(new java.util.Date());
+                out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Disposition: attachment; filename=\"MaMaDoX-backup-" + day + ".json\"\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes("UTF-8"));
+                out.write(b);
+                out.flush();
+                return;
+            }
+            if ("/restore".equals(route) && "POST".equals(method)) {
+                ByteArrayOutputStream bo = new ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int left = Math.min(contentLength, 8 << 20);
+                while (left > 0) {
+                    int n = in.read(buf, 0, Math.min(buf.length, left));
+                    if (n < 0) break;
+                    bo.write(buf, 0, n);
+                    left -= n;
+                }
+                JSONObject data = new JSONObject();
+                try { data.put("text", bo.toString("UTF-8")); } catch (Exception ignored) { }
+                emit("restore", data);
+                send(out, 200, "{}");
+                return;
+            }
+            send(out, 200, "/backup".equals(route) ? backupPage() : restorePage());
+            return;
+        }
         if ("/gemini".equals(route)) {
             if (!authed) {
                 send(out, 404, "Scan the code on the TV again.");
@@ -178,6 +210,26 @@ final class PhoneSetup implements Runnable {
             } catch (Exception ignored) { }
         }
         return data;
+    }
+
+    /** What the backup page hands to the phone (set by the TV before it shows the code). */
+    volatile String offer = "{}";
+
+    private String backupPage() {
+        return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>MaMaDoX TvPlayer</title><style>" + CSS + "a.b{display:block;text-align:center;margin-top:26px;font-size:18px;font-weight:700;padding:15px;border-radius:999px;background:#FFC83A;color:#0E1B2C;text-decoration:none}</style>" + BARS
+                + "<h1>Back up your TV</h1><p>Save this file on your phone. It holds your playlists (with their logins), settings, favorites and watch history. Keep it private.</p>"
+                + "<a class=b href='/backup/file?t=" + token + "' download>Save the backup file</a>"
+                + "<p style='margin-top:22px'>To restore it, open Settings &gt; Backup and sync on a TV and choose Restore from your phone.</p>";
+    }
+
+    private String restorePage() {
+        return "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>MaMaDoX TvPlayer</title><style>" + CSS + "</style>" + BARS
+                + "<h1>Restore a backup</h1><p>Pick the MaMaDoX backup file saved on this phone. The TV asks you to confirm before it changes anything.</p>"
+                + "<label>Backup file</label><input type=file id=f accept='.json,application/json'>"
+                + "<button id=go>Send to TV</button><p id=st class=ok></p>"
+                + "<script>document.getElementById('go').onclick=function(){var f=document.getElementById('f').files[0],st=document.getElementById('st');"
+                + "if(!f){st.textContent='Choose the file first.';return;}var r=new FileReader();r.onload=function(){"
+                + "fetch('/restore?t=" + token + "',{method:'POST',body:r.result}).then(function(){st.textContent='Sent. Confirm on the TV.';},function(){st.textContent='Could not reach the TV. Same Wi-Fi?';});};r.readAsText(f);};</script>";
     }
 
     private String geminiPage(boolean sent) {

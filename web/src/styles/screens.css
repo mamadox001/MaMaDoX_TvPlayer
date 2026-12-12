@@ -373,3 +373,4 @@ html.lang-ar .mrow-text, html.lang-ar .dialog, html.lang-ar .orow-text, html.lan
 .pl-ts .ts-state { font-weight: 700; margin-right: 14px; }
 .pl-ts .ts-time { color: var(--signal); font-variant-numeric: tabular-nums; margin-right: 18px; }
 .pl-ts .ts-hint { color: var(--mute, #97A6BF); font-size: 22px; }
+.pair-code { font-family: var(--display); font-size: 120px; letter-spacing: 24px; color: var(--signal); margin: 20px 0 10px; }

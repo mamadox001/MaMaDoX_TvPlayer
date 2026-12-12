@@ -13,6 +13,7 @@ import { SetupScreen } from './setup.js';
 import { aiSettingsRows } from '../ai/ui.js';
 import { LANGS, deviceLang } from '../i18n/index.js';
 import { Reminders } from '../data/reminders.js';
+import { backupRows } from './backup.js';
 
 const onOff = (v) => (v ? 'On' : 'Off');
 const AGENTS = [
@@ -57,6 +58,7 @@ export class SettingsScreen extends Screen {
       { id: 'cats', label: 'Categories', icon: 'eye' },
       { id: 'look', label: 'Appearance', icon: 'settings' },
       { id: 'parental', label: 'Parental control', icon: 'lock' },
+      { id: 'backup', label: 'Backup and sync', icon: 'phone' },
       { id: 'storage', label: 'Storage and network', icon: 'refresh' },
       { id: 'about', label: 'About', icon: 'info' },
     ];
@@ -183,6 +185,10 @@ export class SettingsScreen extends Screen {
       { label: 'Pause live TV', sub: 'Keeps the last minutes of the channel you watch so you can pause and rewind it. Uses the TV storage while you watch.', value: s.timeshift ? `${s.timeshift} minutes` : 'Off', icon: 'pause', action: () => this.choose('Pause live TV', 'timeshift', [{ value: 0, label: 'Off' }, { value: 30, label: '30 minutes' }, { value: 60, label: '60 minutes' }, { value: 120, label: '120 minutes', sub: 'Needs a lot of free storage' }]) },
       { label: 'Backup links', sub: 'When a channel does not play, play the same channel from another quality or another of your playlists.', value: onOff(s.backupLinks !== false), icon: 'refresh', action: () => this.set('backupLinks', s.backupLinks === false) },
     ];
+  }
+
+  rows_backup() {
+    return backupRows(this);
   }
 
   rows_reminders() {

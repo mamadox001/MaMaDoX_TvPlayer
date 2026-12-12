@@ -48,6 +48,7 @@ final class Bridge {
         jobs.shutdownNow();
         aiJobs.shutdownNow();
         if (phone != null) phone.stop();
+        if (sync != null) sync.stop();
     }
 
     private File resolve(String name) throws IOException {
@@ -501,6 +502,90 @@ final class Bridge {
     }
 
     // ------------------------------------------------------------ add from phone
+
+    /** The backup file the phone page offers for download. */
+    @JavascriptInterface
+    public synchronized void phoneOffer(String json) {
+        if (phone == null) phone = new PhoneSetup(act);
+        phone.offer = json == null ? "{}" : json;
+    }
+
+    // ------------------------------------------------------------ TVs on the same Wi-Fi
+
+    private LanSync sync;
+
+    private synchronized LanSync lanSync() {
+        if (sync == null) sync = new LanSync(act);
+        return sync;
+    }
+
+    @JavascriptInterface
+    public String syncStatus() {
+        try {
+            return lanSync().status().toString();
+        } catch (Exception e) {
+            return "{}";
+        }
+    }
+
+    @JavascriptInterface
+    public void syncEnable(boolean on) {
+        if (on) lanSync().start();
+        else if (sync != null) sync.stop();
+    }
+
+    @JavascriptInterface
+    public void syncShare(String data, String full) {
+        lanSync().setShared(data, full);
+    }
+
+    @JavascriptInterface
+    public void syncUnpair(String peer) {
+        lanSync().unpair(peer);
+    }
+
+    private void syncAnswer(String ev, String id, String data, Throwable err) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("t", "sync");
+            o.put("ev", ev);
+            o.put("id", id);
+            o.put("ok", err == null);
+            if (data != null) o.put("data", data);
+            if (err != null) o.put("error", err.getMessage() == null ? "The other TV did not answer." : err.getMessage());
+            act.emit(o);
+        } catch (Exception ignored) { }
+    }
+
+    /** step 'start' (the other TV shows a code) or 'finish' (with the code typed here). */
+    @JavascriptInterface
+    public void syncPair(final String id, final String peer, final String step, final String code) {
+        aiJobs.execute(new Runnable() {
+            public void run() {
+                try {
+                    if ("finish".equals(step)) lanSync().pairFinish(peer, code);
+                    else lanSync().pairStart(peer);
+                    syncAnswer("pair", id, null, null);
+                } catch (Throwable t) {
+                    syncAnswer("pair", id, null, t);
+                }
+            }
+        });
+    }
+
+    /** what: 'data' (favorites, history, resume points) or 'full' (everything). */
+    @JavascriptInterface
+    public void syncFetch(final String id, final String peer, final String what) {
+        aiJobs.execute(new Runnable() {
+            public void run() {
+                try {
+                    syncAnswer("fetch", id, lanSync().fetch(peer, what), null);
+                } catch (Throwable t) {
+                    syncAnswer("fetch", id, null, t);
+                }
+            }
+        });
+    }
 
     /** Address of one of the phone pages (gemini...), with the code that unlocks it. */
     @JavascriptInterface
