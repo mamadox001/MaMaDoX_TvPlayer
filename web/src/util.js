@@ -1,4 +1,5 @@
 // Small DOM + formatting helpers shared by every screen.
+import { dayName, monthName, tr } from './i18n/index.js';
 
 /** h('div.a.b', {text, html, style, on, attrs...}, ...children) */
 export function h(sel, props, ...kids) {
@@ -81,12 +82,9 @@ export function fmtClock(t) {
   return `${pad(H)}:${pad(M)}`;
 }
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-
 export function fmtDate(t, withYear) {
   const d = t instanceof Date ? t : new Date(t > 1e12 ? t : t * 1000);
-  return `${DAYS[d.getDay()]} ${d.getDate()} ${MONTHS[d.getMonth()]}${withYear ? ' ' + d.getFullYear() : ''}`;
+  return `${dayName(d.getDay())} ${d.getDate()} ${monthName(d.getMonth())}${withYear ? ' ' + d.getFullYear() : ''}`;
 }
 
 /** Today / Tomorrow / Yesterday / Mon 20 Oct */
@@ -95,9 +93,9 @@ export function fmtDay(t) {
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   const diff = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - today) / 86400000);
-  if (diff === 0) return 'Today';
-  if (diff === 1) return 'Tomorrow';
-  if (diff === -1) return 'Yesterday';
+  if (diff === 0) return tr('Today');
+  if (diff === 1) return tr('Tomorrow');
+  if (diff === -1) return tr('Yesterday');
   return fmtDate(d);
 }
 

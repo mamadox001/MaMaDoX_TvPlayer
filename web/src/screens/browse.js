@@ -1,4 +1,5 @@
 // Movies or series: categories on the left, a poster wall on the right.
+import { tr } from '../i18n/index.js';
 import { h, plural, cleanTitle, yearOf, fmtCount } from '../util.js';
 import { App, Screen } from '../ui/app.js';
 import { VList, VGrid } from '../ui/list.js';
@@ -146,7 +147,7 @@ export class BrowseScreen extends Screen {
     this.items = list;
     this.grid.setCount(list.length, index || 0);
     this.empty.classList.toggle('show', !list.length);
-    if (locked) this.empty.innerHTML = '<b>This category is locked.</b><br>Press OK to enter your PIN.';
+    if (locked) this.empty.innerHTML = `<b>${tr('This category is locked.')}</b><br>${tr('Press OK to enter your PIN.')}`;
     else if (!list.length) this.empty.textContent = c.special === 'fav' ? 'No favorites yet. Long-press OK on a poster to add it.' : 'Nothing in this category.';
     this.bar.setSub(`${c.name}${locked ? '' : ', ' + fmtCount(list.length)}${this.sort !== 'server' && !c.keepOrder ? ', ' + SORTS.find((s) => s.value === this.sort).label.toLowerCase() : ''}`);
     this.paintInfo(this.grid.index);

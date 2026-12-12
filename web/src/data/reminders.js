@@ -1,6 +1,7 @@
 // Programme reminders: pick a future show in the TV guide; when it starts, a notice offers to
 // switch to the channel and does so after a short countdown unless dismissed.
 import { h, fmtClock, fmtDay, nowSec } from '../util.js';
+import { tr } from '../i18n/index.js';
 import { App } from '../ui/app.js';
 import { Store } from '../store.js';
 import { Session, Playlists } from './session.js';
@@ -54,7 +55,7 @@ export const Reminders = {
   /** "Today at 20:00" style text. */
   when(r) {
     const day = fmtDay(r.start);
-    return `${day.toLowerCase() === 'today' ? 'Today' : day} at ${fmtClock(r.start)}`;
+    return day === tr('Today') ? tr(`Today at ${fmtClock(r.start)}`) : tr(`${day} at ${fmtClock(r.start)}`);
   },
 };
 

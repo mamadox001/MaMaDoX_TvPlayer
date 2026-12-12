@@ -114,6 +114,7 @@ export class SetupScreen extends Screen {
     const el = this.fieldEls[i];
     const v = this.values[f.k];
     const val = el.children[1];
+    val.noTr = !!v; // what was typed stays as typed; the hint is translated
     val.textContent = v || f.ph || '';
     val.classList.toggle('empty', !v);
   }

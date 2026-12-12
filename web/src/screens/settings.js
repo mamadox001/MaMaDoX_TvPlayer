@@ -11,6 +11,7 @@ import { checkPin } from './access.js';
 import { go } from './nav.js';
 import { SetupScreen } from './setup.js';
 import { aiSettingsRows } from '../ai/ui.js';
+import { LANGS, deviceLang } from '../i18n/index.js';
 import { Reminders } from '../data/reminders.js';
 
 const onOff = (v) => (v ? 'On' : 'Off');
@@ -252,6 +253,16 @@ export class SettingsScreen extends Screen {
     const accents = { signal: 'Signal yellow', phosphor: 'Phosphor cyan', tally: 'Coral', go: 'Mint', paper: 'Paper white' };
     const motion = { auto: 'Automatic', full: 'Full', reduced: 'Reduced' };
     return [
+      { label: 'Language', sub: 'The language of menus and messages.', value: (LANGS.find((l) => l[0] === (s.uiLang || 'auto')) || LANGS[0])[1], icon: 'audio', action: () => {
+        pick('Language', LANGS.map((l) => ({ value: l[0], label: l[1], sub: l[0] === 'auto' ? LANGS.find((x) => x[0] === deviceLang())[1] : '' })), s.uiLang || 'auto').then((v) => {
+          if (v === undefined || v === (s.uiLang || 'auto')) return;
+          s.uiLang = v;
+          saveSettings();
+          Store.flush();
+          // every screen is rebuilt in the new language
+          setTimeout(() => location.reload(), 150);
+        });
+      } },
       { label: 'Highlight color', sub: 'The color that shows where you are.', value: accents[s.accent], icon: 'eye', action: () => this.choose('Highlight color', 'accent', Object.keys(accents).map((k) => ({ value: k, label: accents[k] }))) },
       { label: 'Animations', sub: 'Reduced keeps things snappy on slower TV boxes. Automatic decides from your device.', value: motion[s.motion], icon: 'speed', action: () => this.choose('Animations', 'motion', [{ value: 'auto', label: 'Automatic' }, { value: 'full', label: 'Full' }, { value: 'reduced', label: 'Reduced' }]) },
     ];

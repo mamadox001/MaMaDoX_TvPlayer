@@ -1,6 +1,7 @@
 // Live TV: categories, channels with what is on now, a preview window and the
 // channel's programmes (with catch-up for past ones where the provider records).
 import { h, fmtClock, fmtDay, nowSec, debounce, plural } from '../util.js';
+import { tr } from '../i18n/index.js';
 import { App, Screen } from '../ui/app.js';
 import { VList } from '../ui/list.js';
 import { icon, art, setArt, topbar, progressBar, setProgress } from '../ui/widgets.js';
@@ -187,7 +188,7 @@ export class LiveScreen extends Screen {
     this.list = locked ? [] : c.list;
     this.chList.setCount(this.list.length, index || 0);
     this.empty.classList.toggle('show', !this.list.length);
-    if (locked) this.empty.innerHTML = '<b>This category is locked.</b><br>Press OK to enter your PIN.';
+    if (locked) this.empty.innerHTML = `<b>${tr('This category is locked.')}</b><br>${tr('Press OK to enter your PIN.')}`;
     else if (!this.list.length) this.empty.textContent = c.special === 'fav' ? 'No favorite channels yet. Long-press OK on a channel to add it.' : c.special === 'recent' ? 'Channels you watch appear here.' : 'No channels in this category.';
     this.bar.setSub(`${c.name}${locked ? '' : ', ' + plural(this.list.length, 'channel')}`);
     this.visibleLater();
@@ -297,7 +298,7 @@ export class LiveScreen extends Screen {
     const t = nowSec();
     const today = fmtDay(p.start);
     const tm = el.children[0];
-    tm.children[0].textContent = today === 'Today' ? '' : today;
+    tm.children[0].textContent = today === tr('Today') ? '' : today;
     tm.children[1].textContent = fmtClock(p.start);
     el.children[1].textContent = p.title;
     const tag = el.children[2];

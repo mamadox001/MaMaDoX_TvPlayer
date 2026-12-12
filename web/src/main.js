@@ -21,6 +21,11 @@ import { SeriesScreen } from './screens/series.js';
 import { SearchScreen } from './screens/search.js';
 import { SettingsScreen } from './screens/settings.js';
 import { Reminders } from './data/reminders.js';
+import { setLang, installTranslation } from './i18n/index.js';
+
+// the interface language comes first: everything after it is drawn translated
+setLang(settings().uiLang || 'auto');
+installTranslation();
 
 register('home', () => new HomeScreen());
 register('setup', (o) => new SetupScreen(o));

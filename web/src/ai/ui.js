@@ -205,6 +205,7 @@ export function keyDialog() {
 export function askText(title, message) {
   return new Promise((resolve) => {
     const field = h('div.ask-field');
+    field.noTr = true; // what is typed is shown as typed
     let kbd;
     const close = (v) => {
       App.closeOverlay(ov);

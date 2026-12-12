@@ -67,6 +67,7 @@ export class SearchScreen extends Screen {
   }
 
   paintQuery() {
+    this.query.noTr = true;
     this.query.textContent = this.q;
     this.query.classList.toggle('empty', !this.q);
   }

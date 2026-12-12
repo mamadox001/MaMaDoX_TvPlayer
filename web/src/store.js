@@ -68,6 +68,7 @@ export const DEFAULT_SETTINGS = {
   refreshHours: 24,
   startOn: 'home', // home | live | last
   hideEmptyCats: true,
+  uiLang: 'auto', // interface language: auto (device), en, fr, ar
   aiSubs: false, // AI live subtitles (Gemini Live Translate)
   aiLang: 'en',
   aiDelay: 0, // ms, positive shows subtitles later

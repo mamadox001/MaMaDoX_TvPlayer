@@ -1,4 +1,5 @@
 // Movie details: artwork, story, cast, and play / resume.
+import { tr } from '../i18n/index.js';
 import { h, cleanTitle, yearOf, fmtLength, fmtPos, esc } from '../util.js';
 import { App, Screen } from '../ui/app.js';
 import { icon, art, setArt, button, setButton } from '../ui/widgets.js';
@@ -86,8 +87,8 @@ export class MovieScreen extends Screen {
     this.meta.innerHTML = bits.join('');
     this.plot.textContent = inf.plot || (this.info ? '' : Session.pl.type === 'xtream' ? 'Loading details' : '');
     const cr = [];
-    if (inf.director) cr.push(`<span class="cr-k">Director</span> ${esc(inf.director)}`);
-    if (inf.cast) cr.push(`<span class="cr-k">Cast</span> ${esc(inf.cast.split(',').slice(0, 5).join(','))}`);
+    if (inf.director) cr.push(`<span class="cr-k">${tr('Director')}</span> ${esc(inf.director)}`);
+    if (inf.cast) cr.push(`<span class="cr-k">${tr('Cast')}</span> ${esc(inf.cast.split(',').slice(0, 5).join(','))}`);
     this.credits.innerHTML = cr.join('<br>');
     const bd = inf.backdrop;
     const img = this.backdrop.firstChild;

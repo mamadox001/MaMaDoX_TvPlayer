@@ -363,3 +363,6 @@
 .gp.is-remind { box-shadow: inset 0 0 0 3px var(--signal); }
 .gp .gp-bell { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; color: var(--signal); }
 .dialog-kicker { font-size: 26px; color: var(--signal); margin-bottom: 6px; }
+/* Arabic: each line of text takes its own direction */
+html.lang-ar body * { unicode-bidi: plaintext; }
+html.lang-ar .mrow-text, html.lang-ar .dialog, html.lang-ar .orow-text, html.lang-ar .pl-err, html.lang-ar .toast { text-align: start; }

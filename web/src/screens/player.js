@@ -1,4 +1,5 @@
 // Full screen playback for live channels, catch-up, movies and episodes.
+import { tr } from '../i18n/index.js';
 import { h, fmtClock, fmtPos, fmtDay, nowSec, cleanTitle, clamp, debounce, yearOf, esc } from '../util.js';
 import { App, Screen } from '../ui/app.js';
 import { VList } from '../ui/list.js';
@@ -238,13 +239,13 @@ export class PlayerScreen extends Screen {
   paintBadge() {
     if (!this.bBadge) return;
     const b = [];
-    b.push('<span class="badge badge-live">Live</span>');
+    b.push(`<span class="badge badge-live">${tr('Live')}</span>`);
     const hgt = Video.h;
     if (hgt) b.push(`<span class="badge">${hgt >= 2000 ? '4K' : hgt >= 1000 ? '1080p' : hgt >= 700 ? '720p' : hgt + 'p'}</span>`);
-    if (Session.lib && this.ch && Session.lib.isFav('live', this.ch.id)) b.push('<span class="badge badge-fav">Favorite</span>');
+    if (Session.lib && this.ch && Session.lib.isFav('live', this.ch.id)) b.push(`<span class="badge badge-fav">${tr('Favorite')}</span>`);
     if (aiOn()) b.push(`<span class="badge badge-ai">AI ${aiLang().slice(0, 2).toUpperCase()}</span>`);
     const via = Video.cur && Video.cur.meta.via;
-    if (via) b.push(`<span class="badge">Backup: ${esc(via.plName === (Session.pl && Session.pl.name) ? via.name : via.plName)}</span>`);
+    if (via) b.push(`<span class="badge">${esc(tr('Backup: ' + (via.plName === (Session.pl && Session.pl.name) ? via.name : via.plName)))}</span>`);
     this.bBadge.innerHTML = b.join('');
   }
 
