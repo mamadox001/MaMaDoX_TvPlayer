@@ -4,7 +4,8 @@ import { h, fmtClock, fmtDay, nowSec, debounce } from '../util.js';
 import { App, Screen } from '../ui/app.js';
 import { VList } from '../ui/list.js';
 import { icon, art, setArt, topbar } from '../ui/widgets.js';
-import { pick } from '../ui/dialogs.js';
+import { pick, Menu } from '../ui/dialogs.js';
+import { Reminders } from '../data/reminders.js';
 import { Session, bus, canCatchup } from '../data/session.js';
 import { Video } from '../player/video.js';
 import { playChannel } from '../player/playback.js';
@@ -194,7 +195,9 @@ export class GuideScreen extends Screen {
       const x1 = Math.min(TL_W, ((p.stop - this.win) / 60) * PPM);
       const w = Math.max(4, x1 - x0 - 6);
       const cls = 'div.gp' + (p.stop <= now ? '.is-past' : p.start <= now ? '.is-now' : '') + (p === fp ? '.is-focused' : '') + (p.arch && p.stop <= now ? '.has-arch' : '');
-      const cell = h(cls, { style: `transform:translate(${Math.round(x0)}px,0);width:${Math.round(w)}px` });
+      const remind = p.start > now && Reminders.has(ch, p);
+      const cell = h(cls + (remind ? '.is-remind' : ''), { style: `transform:translate(${Math.round(x0)}px,0);width:${Math.round(w)}px` });
+      if (remind && w > 40) cell.appendChild(icon('bell', 'gp-bell'));
       if (w > 60) {
         cell.appendChild(h('span.gp-title.bidi', { text: p.title }));
         if (w > 150) cell.appendChild(h('span.gp-time', { text: `${fmtClock(p.start)} to ${fmtClock(p.stop)}` }));
@@ -293,9 +296,22 @@ export class GuideScreen extends Screen {
       return;
     }
     if (p && p.start > now) {
-      App.toast(`${p.title} starts ${fmtDay(p.start).toLowerCase() === 'today' ? 'at' : fmtDay(p.start) + ' at'} ${fmtClock(p.start)}`);
+      const on = Reminders.has(ch, p);
+      const when = `${fmtDay(p.start)}, ${fmtClock(p.start)} to ${fmtClock(p.stop)}`;
+      new Menu(p.title, [
+        { label: on ? 'Cancel the reminder' : 'Remind me', sub: on ? when : `${when}. When it starts, the TV offers to switch to ${ch.name}.`, icon: 'bell', action: () => {
+          const added = Reminders.toggle(ch, p);
+          App.toast(added ? `Reminder set: ${p.title}, ${fmtClock(p.start)}` : 'Reminder cancelled');
+          this.rows.refreshRow(this.rows.index);
+        } },
+        { label: `Watch ${ch.name} now`, icon: 'play', action: () => this.watchNow(ch) },
+      ]).open();
       return;
     }
+    this.watchNow(ch);
+  }
+
+  watchNow(ch) {
     const cur = Video.cur;
     if (cur && cur.meta.kind === 'live' && cur.meta.ch.id === ch.id && Video.state !== 'error') go('player', { mode: 'live', ch, list: this.list });
     else {

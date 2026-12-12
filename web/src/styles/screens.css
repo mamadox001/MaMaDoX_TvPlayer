@@ -351,3 +351,15 @@
 .ask-field { margin: 26px 0 24px; padding: 18px 22px; min-height: 76px; background: var(--panel); border-radius: 14px; font-size: 32px; word-break: break-all; color: var(--paper); }
 .banner.show ~ .ai-subs, .osd.show ~ .ai-subs { bottom: 390px; }
 .ai-subs { transition: bottom 0.25s; z-index: 5; }
+/* Gemini key dialog */
+.dialog.dialog-key { width: 1180px; }
+.key-body { display: flex; align-items: center; margin: 26px 0 8px; }
+.key-body .qr { width: 250px; height: 250px; margin-right: 40px; }
+.key-steps p { font-size: 28px; line-height: 1.4; color: var(--paper); margin: 0; }
+.key-url { font-family: var(--display); font-size: 40px; color: var(--paper); margin: 16px 0 6px; word-break: break-all; }
+.key-status { min-height: 40px; font-size: 26px; color: var(--signal); margin-top: 10px; }
+.key-status.is-err { color: var(--alert, #FF5148); }
+/* reminders */
+.gp.is-remind { box-shadow: inset 0 0 0 3px var(--signal); }
+.gp .gp-bell { position: absolute; right: 10px; top: 10px; width: 26px; height: 26px; color: var(--signal); }
+.dialog-kicker { font-size: 26px; color: var(--signal); margin-bottom: 6px; }

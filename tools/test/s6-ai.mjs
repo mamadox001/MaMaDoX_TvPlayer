@@ -29,7 +29,21 @@ await key(page, 'ok'); // preview
 await sleep(1500);
 await key(page, 'ok'); // full screen
 await sleep(3000);
-await key(page, 'F7'); // green: AI subtitles on
+await key(page, 'F7'); // green: AI subtitles on, but there is no key yet
+await sleep(600);
+console.log('prompt:', await text('.ov .dialog-title'));
+await shot(page, 'ai-need-key');
+await key(page, 'ok'); // Add my key
+await sleep(600);
+await shot(page, 'ai-key-dialog');
+console.log('key dialog:', await text('.dialog-key .dialog-title'), '| QR:', await page.evaluate(() => !!document.querySelector('.dialog-key .qr svg')));
+// the phone page sends a wrong key, then the right one
+const send = (k) => fetch('http://127.0.0.1:8090/__emit', { method: 'POST', body: JSON.stringify({ t: 'phone', kind: 'gemini', data: { key: k } }) });
+await send('AIzaWRONG_key_0000000000000000000000');
+await waitFor(page, () => /Try again/.test((document.querySelector('.key-status') || {}).textContent || ''), 10000);
+console.log('wrong key:', await text('.key-status'));
+await send('AIzaTEST_valid_key_000000000000000000');
+await waitFor(page, () => !document.querySelector('.dialog-key'), 10000);
 await sleep(800);
 await shot(page, 'ai-starting');
 await waitFor(page, () => /subtitle/.test((document.querySelector('.ai-subs') || {}).textContent || ''), 15000);

@@ -24,6 +24,8 @@ final class PhoneSetup implements Runnable {
     private ServerSocket server;
     private volatile boolean running;
     private String address = "";
+    /** Pages other than the playlist form need this random code, shown only on the TV's QR. */
+    final String token = Long.toString(1679616L + (new java.security.SecureRandom().nextLong() & Long.MAX_VALUE) % 58786560L, 36); // 5 characters
 
     PhoneSetup(MainActivity a) {
         act = a;
@@ -105,6 +107,21 @@ final class PhoneSetup implements Runnable {
         if (parts.length < 2) return;
         String method = parts[0], path = parts[1];
         OutputStream out = s.getOutputStream();
+        String query = path.indexOf('?') >= 0 ? path.substring(path.indexOf('?') + 1) : "";
+        String route = path.indexOf('?') >= 0 ? path.substring(0, path.indexOf('?')) : path;
+        boolean authed = ("&" + query + "&").contains("&t=" + token + "&");
+        if ("/gemini".equals(route)) {
+            if (!authed) {
+                send(out, 404, "Scan the code on the TV again.");
+                return;
+            }
+            if ("POST".equals(method)) {
+                JSONObject data = form(in, contentLength);
+                emit("gemini", data);
+                send(out, 200, geminiPage(true));
+            } else send(out, 200, geminiPage(false));
+            return;
+        }
         if ("POST".equals(method) && path.startsWith("/add")) {
             contentLength = Math.min(contentLength, 64 * 1024);
             ByteArrayOutputStream bo = new ByteArrayOutputStream();
@@ -122,12 +139,7 @@ final class PhoneSetup implements Runnable {
                     data.put(URLDecoder.decode(kv.substring(0, eq), "UTF-8"), URLDecoder.decode(kv.substring(eq + 1), "UTF-8").trim());
                 } catch (Exception ignored) { }
             }
-            try {
-                JSONObject ev = new JSONObject();
-                ev.put("t", "phone");
-                ev.put("data", data);
-                act.emit(ev);
-            } catch (Exception ignored) { }
+            emit("playlist", data);
             send(out, 200, page(true));
             return;
         }
@@ -138,6 +150,48 @@ final class PhoneSetup implements Runnable {
         send(out, 404, "Not found");
     }
 
+    private void emit(String kind, JSONObject data) {
+        try {
+            JSONObject ev = new JSONObject();
+            ev.put("t", "phone");
+            ev.put("kind", kind);
+            ev.put("data", data);
+            act.emit(ev);
+        } catch (Exception ignored) { }
+    }
+
+    private static JSONObject form(InputStream in, int contentLength) throws IOException {
+        contentLength = Math.min(contentLength, 64 * 1024);
+        ByteArrayOutputStream bo = new ByteArrayOutputStream();
+        byte[] buf = new byte[4096];
+        while (bo.size() < contentLength) {
+            int n = in.read(buf, 0, Math.min(buf.length, contentLength - bo.size()));
+            if (n < 0) break;
+            bo.write(buf, 0, n);
+        }
+        JSONObject data = new JSONObject();
+        for (String kv : bo.toString("UTF-8").split("&")) {
+            int eq = kv.indexOf('=');
+            if (eq <= 0) continue;
+            try {
+                data.put(URLDecoder.decode(kv.substring(0, eq), "UTF-8"), URLDecoder.decode(kv.substring(eq + 1), "UTF-8").trim());
+            } catch (Exception ignored) { }
+        }
+        return data;
+    }
+
+    private String geminiPage(boolean sent) {
+        String head = "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'><title>MaMaDoX TvPlayer</title><style>" + CSS + "</style>" + BARS;
+        if (sent) return head + "<h1>Sent to your TV</h1><p class=ok>The TV checks the key with Google and tells you when it is saved.</p>";
+        return head + "<h1>Gemini API key for AI subtitles</h1>"
+                + "<p>1. Open <a style=color:#FFC83A href='https://aistudio.google.com/apikey'>aistudio.google.com/apikey</a> and sign in with Google.<br>"
+                + "2. Press <b>Create API key</b> and copy it.<br>3. Paste it below and press Send.</p>"
+                + "<form method=post action='/gemini?t=" + token + "'><label>API key</label>"
+                + "<input name=key required minlength=20 autocapitalize=none autocorrect=off autocomplete=off spellcheck=false placeholder='AIza...'>"
+                + "<button type=submit>Send to TV</button></form>"
+                + "<p style='margin-top:22px;font-size:14px'>The key is saved only on your TV, encrypted. Google bills the key's account for the sound it translates.</p>";
+    }
+
     private static void send(OutputStream out, int code, String body) throws IOException {
         byte[] b = body.getBytes("UTF-8");
         String head = "HTTP/1.1 " + code + (code == 200 ? " OK" : " Not Found") + "\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: "
@@ -146,6 +200,16 @@ final class PhoneSetup implements Runnable {
         out.write(b);
         out.flush();
     }
+
+    private static final String CSS = ""
+                + "*{box-sizing:border-box}body{margin:0;background:#0E1B2C;color:#F4F0E6;font:17px/1.45 -apple-system,Roboto,Segoe UI,sans-serif;padding:24px 18px 40px}"
+                + "h1{font-size:26px;margin:4px 0 6px}p{color:#97A6BF;margin:0 0 22px}label{display:block;font-size:14px;color:#97A6BF;margin:16px 0 6px}"
+                + "input{width:100%;font-size:17px;padding:13px 14px;border-radius:12px;border:2px solid #2B466E;background:#142540;color:#F4F0E6;outline:none}"
+                + "input:focus{border-color:#FFC83A}"
+                + "button{margin-top:26px;width:100%;font-size:18px;font-weight:700;padding:15px;border:0;border-radius:999px;background:#FFC83A;color:#0E1B2C}"
+                + ".bars{display:flex;height:8px;border-radius:4px;overflow:hidden;margin-bottom:18px;width:120px}.bars i{flex:1}.ok{font-size:20px;margin-top:30px}";
+    private static final String BARS = "<div class=bars><i style=background:#F4F0E6></i><i style=background:#FFC83A></i><i style=background:#48D6E0></i>"
+                + "<i style=background:#5BD98C></i><i style=background:#D36BD9></i><i style=background:#FF5148></i><i style=background:#3B6FE0></i></div>";
 
     private static String page(boolean sent) {
         String css = "*{box-sizing:border-box}body{margin:0;background:#0E1B2C;color:#F4F0E6;font:17px/1.45 -apple-system,Roboto,Segoe UI,sans-serif;padding:24px 18px 40px}"

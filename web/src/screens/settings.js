@@ -11,6 +11,7 @@ import { checkPin } from './access.js';
 import { go } from './nav.js';
 import { SetupScreen } from './setup.js';
 import { aiSettingsRows } from '../ai/ui.js';
+import { Reminders } from '../data/reminders.js';
 
 const onOff = (v) => (v ? 'On' : 'Off');
 const AGENTS = [
@@ -50,6 +51,7 @@ export class SettingsScreen extends Screen {
       { id: 'player', label: 'Player', icon: 'play' },
       { id: 'live', label: 'Live TV', icon: 'tv' },
       { id: 'ai', label: 'AI subtitles', icon: 'subs' },
+      { id: 'reminders', label: 'Reminders', icon: 'bell' },
       { id: 'guide', label: 'TV guide', icon: 'guide' },
       { id: 'cats', label: 'Categories', icon: 'eye' },
       { id: 'look', label: 'Appearance', icon: 'settings' },
@@ -177,7 +179,24 @@ export class SettingsScreen extends Screen {
       { label: 'Show what is on in channel lists', sub: 'Loads the current programme for the channels on screen.', value: onOff(s.showNowInList), icon: 'guide', action: () => this.set('showNowInList', !s.showNowInList) },
       { label: 'When the app opens', sub: 'Where MaMaDoX TvPlayer starts.', value: start[s.startOn], icon: 'history', action: () => this.choose('When the app opens', 'startOn', [{ value: 'home', label: 'Home' }, { value: 'live', label: 'Live TV' }, { value: 'last', label: 'Last channel, full screen' }]) },
       { label: 'Hide empty categories', value: onOff(s.hideEmptyCats), icon: 'eyeOff', action: () => this.set('hideEmptyCats', !s.hideEmptyCats) },
+      { label: 'Backup links', sub: 'When a channel does not play, play the same channel from another quality or another of your playlists.', value: onOff(s.backupLinks !== false), icon: 'refresh', action: () => this.set('backupLinks', s.backupLinks === false) },
     ];
+  }
+
+  rows_reminders() {
+    const list = Reminders.list();
+    if (!list.length) return [{ label: 'No reminders', sub: 'In the TV guide, pick a show that has not started and press OK, then Remind me.', icon: 'bell', action: () => false }];
+    return list.map((r) => ({
+      label: r.title,
+      sub: `${r.chNum ? r.chNum + '  ' : ''}${r.chName}. ${Reminders.when(r)}`,
+      icon: 'bell',
+      action: () => {
+        Reminders.remove(r.key);
+        App.toast('Reminder cancelled');
+        this.refresh();
+      },
+      value: 'OK to cancel',
+    }));
   }
 
   rows_ai() {

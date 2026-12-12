@@ -123,8 +123,9 @@ const bridge = {
   openUrl: (u) => (emit({ t: 'dev', ev: 'url', u }), true),
   voiceSearch: () => false,
   phoneSetup: (start) => (start ? `http://192.168.1.50:8723` : ''),
+  phoneLink: (page) => `http://192.168.1.50:8723/${page}?t=devcode`,
   // AI subtitles, against the local Gemini stand-in (tools/mock/gemini-live.mjs)
-  aiStatus: () => JSON.stringify({ hasKey: true, ownKey: !!devAiKey, builtin: true, model: AI_MODELS[aiModel] }),
+  aiStatus: () => JSON.stringify({ hasKey: !!devAiKey, ownKey: !!devAiKey, builtin: false, model: AI_MODELS[aiModel] }),
   aiToken: (id, lang, failed) => (aiToken(id, lang, failed), null),
   aiSetKey: (id, key) => (aiSetKey(id, key), null),
 };
@@ -146,7 +147,8 @@ async function aiToken(id, lang, failed) {
   const model = AI_MODELS[aiModel];
   lang = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(lang) ? lang : 'en';
   try {
-    const token = await aiMint(devAiKey || process.env.GEMINI_TEST_KEY || 'AIzaTEST_valid_key_000000000000000000', model, lang);
+    if (!devAiKey) throw Object.assign(new Error('Add a Gemini API key in Settings.'), { code: 'nokey' });
+    const token = await aiMint(devAiKey, model, lang);
     const ws = AI_BASE.replace(/^http/, 'ws') + 'ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained';
     emit({ t: 'ai', ev: 'token', id, ok: true, token, model, setup: JSON.stringify(aiSetup(model, lang)), ws });
   } catch (e) {

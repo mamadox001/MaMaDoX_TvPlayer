@@ -11,25 +11,11 @@ const LANG = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$/;
 // for automated tests only: point the app at a local stand-in for Google's service
 const BASE = process.env.MAMADOX_GEMINI_TEST_URL || '';
 
-// A key can be built into the app (builtin-key.dat, made by build-windows.sh from the
-// GEMINI_API_KEY variable, never committed). It is only scrambled, not secret: anyone who
-// unpacks the app can recover it. A viewer's own key, if saved, is used instead.
-const PAD = 'MaMaDoX-TvPlayer';
-function builtinKey() {
-  try {
-    const b = fs.readFileSync(path.join(__dirname, 'builtin-key.dat'));
-    let out = '';
-    for (let i = 0; i < b.length; i++) out += String.fromCharCode(b[i] ^ PAD.charCodeAt(i % PAD.length));
-    return out.trim();
-  } catch (e) {
-    return '';
-  }
-}
+// Each viewer uses their own Gemini API key, saved encrypted on this PC. No key ships with the app.
 
 function create({ data, protect }) {
   // protect: { encrypt(str) -> Buffer, decrypt(Buffer) -> str } (Electron safeStorage), or null
   const file = path.join(data, 'gemini-key.bin');
-  const builtin = builtinKey();
   let modelIndex = 0;
   // Token times must be in Google's time. A PC clock that is off (often a wrong time zone)
   // would make every token "expire in the past", so the app reads Google's clock instead.
@@ -63,7 +49,7 @@ function create({ data, protect }) {
   }
 
   function readKey() {
-    return ownKey() || builtin;
+    return ownKey();
   }
 
   function writeKey(key) {
@@ -141,7 +127,7 @@ function create({ data, protect }) {
   }
 
   return {
-    status: () => ({ hasKey: !!readKey(), ownKey: !!ownKey(), builtin: !!builtin, model: MODELS[modelIndex], encrypted: !!protect }),
+    status: () => ({ hasKey: !!readKey(), ownKey: !!ownKey(), builtin: false, model: MODELS[modelIndex], encrypted: !!protect }),
 
     /** For tests: how far the PC clock is from Google's. */
     clockSkew: () => skewMs,

@@ -61,7 +61,7 @@ export class SetupScreen extends Screen {
     this.el.append(h('div.setup-body', null, this.left, this.right));
     this.renderFields();
     this.paint();
-    this.offPhone = events.on('phone', (m) => this.fromPhone(m.data || {}));
+    this.offPhone = events.on('phone', (m) => (!m.kind || m.kind === 'playlist') && this.fromPhone(m.data || {}));
   }
 
   enter() {

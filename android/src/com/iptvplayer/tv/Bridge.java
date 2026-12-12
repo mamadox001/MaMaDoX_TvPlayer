@@ -502,6 +502,14 @@ final class Bridge {
 
     // ------------------------------------------------------------ add from phone
 
+    /** Address of one of the phone pages (gemini...), with the code that unlocks it. */
+    @JavascriptInterface
+    public synchronized String phoneLink(String page) {
+        String base = phoneSetup(true);
+        if (base.length() == 0 || page == null || !page.matches("[a-z]{1,20}")) return "";
+        return base + "/" + page + "?t=" + phone.token;
+    }
+
     @JavascriptInterface
     public synchronized String phoneSetup(boolean start) {
         if (!start) {

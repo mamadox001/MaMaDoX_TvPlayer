@@ -44,6 +44,16 @@ export async function setupKey() {
   }
 }
 
+/** Switching AI subtitles on without a key: a short explanation first, then the key. */
+async function askForKey() {
+  const go = await confirm(
+    'AI subtitles need your Gemini API key',
+    'AI subtitles use Google Gemini with your own API key. Get a free key at aistudio.google.com/apikey, then add it in Settings > AI live subtitles. It is saved only on this computer, encrypted.',
+    [{ label: 'Add my key now', value: 'add' }, { label: 'Not now', value: null }]
+  );
+  return go === 'add' && setupKey();
+}
+
 // ------------------------------------------------------------------ player
 
 const STATE_TEXT = { connecting: 'Starting AI subtitles…', reconnecting: 'Reconnecting AI subtitles…' };
@@ -104,9 +114,7 @@ function paintState(page, s) {
 
 async function toggle(page) {
   const on = !settings().aiSubs;
-  if (on && !(hasKey || (await refreshKey()))) {
-    if (!(await setupKey())) return;
-  }
+  if (on && !(hasKey || (await refreshKey())) && !(await askForKey())) return;
   settings().aiSubs = on;
   saveSettings();
   if (on) {
@@ -201,11 +209,10 @@ function aiMenu(page) {
 SettingsPage.groups.push((sp) => {
   const s = settings();
   const own = !!keyInfo.ownKey;
-  const builtin = !!keyInfo.builtin;
   const keyRow = sp.row(
-    own ? 'Your Gemini API key' : builtin ? 'Gemini API key' : 'Gemini API key',
-    own ? 'Your own key is saved on this computer and used instead of the built-in one.' : builtin ? 'This app comes with a key, so subtitles work right away. You can use your own key instead.' : 'Needed for AI subtitles. Google bills the key for the sound it translates; see your plan in Google AI Studio.',
-    own ? 'Your key' : builtin ? 'Built in' : 'Not set',
+    'Gemini API key',
+    own ? 'Your key is saved on this computer, encrypted.' : 'Needed for AI subtitles. Get a free key at aistudio.google.com/apikey. Google bills the key for the sound it translates.',
+    own ? 'Your key' : 'Not set',
     async () => {
       if (!own) {
         if (await setupKey()) sp.paint();
@@ -214,7 +221,7 @@ SettingsPage.groups.push((sp) => {
       sheet('Your Gemini API key', [
         { label: 'Replace my key', icon: 'edit', action: async () => (await setupKey()) && sp.paint() },
         {
-          label: builtin ? 'Remove my key (use the built-in one)' : 'Remove my key',
+          label: 'Remove my key',
           icon: 'trash',
           danger: true,
           action: async () => {
@@ -232,7 +239,7 @@ SettingsPage.groups.push((sp) => {
   if (hasKey === null) refreshKey().then(() => Nav.top() === sp && sp.paint());
   return sp.group('AI live subtitles', [
     sp.row('AI subtitles', 'Translate speech into subtitles while you watch. Press C in the player to switch.', s.aiSubs ? 'On' : 'Off', async () => {
-      if (!s.aiSubs && !(hasKey || (await refreshKey())) && !(await setupKey())) return;
+      if (!s.aiSubs && !(hasKey || (await refreshKey())) && !(await askForKey())) return;
       sp.set('aiSubs', !s.aiSubs);
     }, 'subs'),
     sp.row('Subtitle language', null, langName(s.aiLang || 'en'), () => sp.choose('Subtitle language', 'aiLang', Object.fromEntries(LANGUAGES)), 'subs'),

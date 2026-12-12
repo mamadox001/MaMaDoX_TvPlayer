@@ -1,5 +1,5 @@
 // Full screen playback for live channels, catch-up, movies and episodes.
-import { h, fmtClock, fmtPos, fmtDay, nowSec, cleanTitle, clamp, debounce, yearOf } from '../util.js';
+import { h, fmtClock, fmtPos, fmtDay, nowSec, cleanTitle, clamp, debounce, yearOf, esc } from '../util.js';
 import { App, Screen } from '../ui/app.js';
 import { VList } from '../ui/list.js';
 import { icon, art, setArt, progressBar, setProgress, button, clock } from '../ui/widgets.js';
@@ -12,6 +12,8 @@ import { playChannel, playCatchup, playMovie, playEpisode, openExternal, useExte
 import { liveCats, catLocked } from './livecats.js';
 import { NumberEntry } from './numentry.js';
 import { go } from './nav.js';
+import { Sleep } from '../player/sleep.js';
+import { alternatives, playAlternative, altLabel, backupOn } from '../data/backup.js';
 import { AiSubtitles, aiOn, aiLang, langName } from '../ai/subtitles.js';
 import { aiMenu, aiMenuItem, toggleAi } from '../ai/ui.js';
 
@@ -52,7 +54,6 @@ export class PlayerScreen extends Screen {
     this.seekTarget = -1;
     this.seekSteps = 0;
     this.lastSeekKey = 0;
-    this.sleepAt = 0;
   }
 
   get isLive() {
@@ -242,6 +243,8 @@ export class PlayerScreen extends Screen {
     if (hgt) b.push(`<span class="badge">${hgt >= 2000 ? '4K' : hgt >= 1000 ? '1080p' : hgt >= 700 ? '720p' : hgt + 'p'}</span>`);
     if (Session.lib && this.ch && Session.lib.isFav('live', this.ch.id)) b.push('<span class="badge badge-fav">Favorite</span>');
     if (aiOn()) b.push(`<span class="badge badge-ai">AI ${aiLang().slice(0, 2).toUpperCase()}</span>`);
+    const via = Video.cur && Video.cur.meta.via;
+    if (via) b.push(`<span class="badge">Backup: ${esc(via.plName === (Session.pl && Session.pl.name) ? via.name : via.plName)}</span>`);
     this.bBadge.innerHTML = b.join('');
   }
 
@@ -261,6 +264,7 @@ export class PlayerScreen extends Screen {
     }
     this.prevCh = this.ch;
     this.ch = ch;
+    this.altTried = null; // backup links tried for this channel
     this.errBox.classList.remove('show');
     playChannel(ch, 'full');
     Session.guide.load(ch, false);
@@ -701,10 +705,20 @@ export class PlayerScreen extends Screen {
   }
 
   sleepMenu() {
-    const left = this.sleepAt ? Math.max(1, Math.round((this.sleepAt - Date.now()) / 60000)) : 0;
-    pick('Sleep timer', [{ value: 0, label: 'Off' }, { value: 15, label: '15 minutes' }, { value: 30, label: '30 minutes' }, { value: 60, label: '1 hour' }, { value: 90, label: '1 hour 30 minutes' }, { value: 120, label: '2 hours' }], left ? -1 : 0, { sub: left ? `Stops in ${left} min` : '' }).then((v) => {
+    const left = Sleep.left();
+    const opts = [{ value: 0, label: 'Off' }];
+    // live TV: stop when the current programme ends
+    const nn = this.isLive && this.ch ? Session.guide.nowNext(this.ch) : null;
+    if (nn && nn.now && nn.now.stop * 1000 > Date.now() + 60000) opts.push({ value: 'show', label: 'End of this programme', sub: `${nn.now.title} ends at ${fmtClock(nn.now.stop)}` });
+    [15, 30, 45, 60, 90, 120, 180].forEach((m) => opts.push({ value: m, label: m < 60 ? `${m} minutes` : m % 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `${m / 60} hour${m > 60 ? 's' : ''}` }));
+    pick('Sleep timer', opts, left ? -1 : 0, { sub: left ? `Stops in ${left} min. A minute before, it asks if you are still watching.` : 'Playback stops after this time. A minute before, it asks if you are still watching.' }).then((v) => {
       if (v === undefined || v === -1) return;
-      this.sleepAt = v ? Date.now() + v * 60000 : 0;
+      if (v === 'show') {
+        Sleep.set(nn.now.stop * 1000 - Date.now());
+        App.toast(`Playback stops at ${fmtClock(nn.now.stop)}, when ${nn.now.title} ends`);
+        return;
+      }
+      Sleep.set(v ? v * 60000 : 0);
       App.toast(v ? `Playback stops in ${v} minutes` : 'Sleep timer off');
     });
   }
@@ -719,12 +733,14 @@ export class PlayerScreen extends Screen {
       } });
       if (canCatchup(Session.pl, this.ch)) items.push({ label: 'Catch-up', sub: 'Watch earlier shows on this channel', icon: 'history', action: () => go('live', { focusId: this.ch.id }) });
       if (this.prevCh) items.push({ label: `Back to ${this.prevCh.name}`, icon: 'history', action: () => this.tune(this.prevCh) });
+      const via = Video.cur && Video.cur.meta.via;
+      items.push({ label: 'Other sources', sub: 'The same channel in another quality or playlist', value: via ? via.plName : '', icon: 'refresh', action: () => setTimeout(() => this.sourcesMenu(), 0) });
     }
     items.push({ label: 'Audio', icon: 'audio', action: () => this.trackMenu('audio') });
     items.push({ label: 'Subtitles', icon: 'subs', action: () => this.trackMenu('text') });
     items.push({ label: 'AI live subtitles', value: aiOn() ? langName(aiLang()) : 'Off', icon: 'subs', action: () => setTimeout(() => aiMenu(this), 0) });
     items.push({ label: 'Picture', value: (ASPECTS.find((a) => a.value === settings().aspect) || ASPECTS[0]).label, icon: 'aspect', action: () => this.aspectMenu() });
-    items.push({ label: 'Sleep timer', value: this.sleepAt ? `${Math.max(1, Math.round((this.sleepAt - Date.now()) / 60000))} min` : 'Off', icon: 'moon', action: () => this.sleepMenu() });
+    items.push({ label: 'Sleep timer', value: Sleep.on ? `${Sleep.left()} min` : 'Off', icon: 'moon', action: () => this.sleepMenu() });
     items.push({ label: 'Stream info', icon: 'info', action: () => this.streamInfo() });
     items.push({ label: 'Restart stream', icon: 'refresh', action: () => this.retry() });
     items.push({ label: 'Open in another player', icon: 'external', action: () => {
@@ -764,9 +780,53 @@ export class PlayerScreen extends Screen {
     const c = Video.cur;
     if (!c) return;
     if (c.meta.kind === 'live' && !c.meta.triedAlt && Session.pl.type === 'xtream' && settings().liveFormat === 'auto') return; // fallback in progress
+    // backup links: the same channel from another quality or playlist, one after another
+    if (this.isLive && c.meta.kind === 'live' && backupOn() && this.ch) {
+      const ch = this.ch;
+      const tried = this.altTried || (this.altTried = new Set());
+      if (!tried.has('__orig')) tried.add('__orig');
+      alternatives(ch).then((alts) => {
+        if (this.ch !== ch || Video.state !== 'error') return;
+        const next = alts.find((a) => !tried.has(a.pl.id + '|' + a.ch.id));
+        if (!next) return this.showError();
+        tried.add(next.pl.id + '|' + next.ch.id);
+        App.toast(`${ch.name} did not play. Trying ${altLabel(next).sub === 'This playlist' ? next.ch.name : 'it from ' + next.pl.name}`);
+        playAlternative(next, ch, 'full');
+      }, () => this.showError());
+      return;
+    }
+    this.showError();
+  }
+
+  /** Another copy of this channel, picked by hand. */
+  sourcesMenu() {
+    const ch = this.ch;
+    alternatives(ch).then((alts) => {
+      const via = Video.cur && Video.cur.meta.via;
+      const items = [{ label: ch.name, sub: 'The original channel', value: via ? '' : 'Playing', icon: 'tv', action: () => {
+        this.altTried = null;
+        playChannel(ch, 'full');
+      } }];
+      for (const a of alts) {
+        const l = altLabel(a);
+        const on = via && via.pl === a.pl.id && via.ch === a.ch.id;
+        items.push({ label: l.label, sub: l.sub, value: on ? 'Playing' : '', icon: 'tv', action: () => playAlternative(a, ch, 'full') });
+      }
+      if (!alts.length) items.push({ label: 'No other copies found', sub: 'None of your playlists has a channel with the same name.', icon: 'info', action: () => false });
+      new Menu('Other sources', items).open();
+    });
+  }
+
+  showError() {
+    const c = Video.cur;
+    if (!c) return;
     const live = this.isLive;
     this.errBox.innerHTML = '';
-    const btns = [button('Try again', 'refresh'), button('Open in another player', 'external'), button('Back')];
+    const acts = [['Try again', 'refresh', () => this.retry()]];
+    if (live) acts.push(['Other sources', 'tv', () => this.sourcesMenu()]);
+    acts.push(['Open in another player', 'external', () => openExternal(Video.cur ? Video.cur.src : liveSource(Session.pl, this.ch), live ? this.ch.name : this.vTitle.textContent)]);
+    acts.push(['Back', null, () => App.pop()]);
+    const btns = acts.map((a) => button(a[0], a[1]));
     let bi = 0;
     const mark = () => btns.forEach((b, i) => b.classList.toggle('is-focused', i === bi));
     mark();
@@ -778,13 +838,11 @@ export class PlayerScreen extends Screen {
     this.errBox.classList.add('show');
     this.errKeys = (ev) => {
       if (ev.key === 'left') bi = Math.max(0, bi - 1);
-      else if (ev.key === 'right') bi = Math.min(2, bi + 1);
+      else if (ev.key === 'right') bi = Math.min(btns.length - 1, bi + 1);
       else if (ev.key === 'ok') {
         this.errBox.classList.remove('show');
         this.errKeys = null;
-        if (bi === 0) this.retry();
-        else if (bi === 1) openExternal(Video.cur ? Video.cur.src : liveSource(Session.pl, this.ch), live ? this.ch.name : this.vTitle.textContent);
-        else App.pop();
+        acts[bi][2]();
         return true;
       } else if (ev.key === 'back') {
         this.errBox.classList.remove('show');
@@ -816,13 +874,6 @@ export class PlayerScreen extends Screen {
   }
 
   tick() {
-    if (this.sleepAt && Date.now() > this.sleepAt) {
-      this.sleepAt = 0;
-      Video.stop();
-      App.toast('Sleep timer: playback stopped', 'long');
-      App.pop();
-      return;
-    }
     if (this.osd && this.osd.classList.contains('show')) this.paintOsd();
     if (this.isLive && this.banner.classList.contains('show')) this.paintBanner();
     if (!this.isLive && Video.state === 'playing') {

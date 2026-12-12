@@ -20,6 +20,7 @@ import { MovieScreen } from './screens/movie.js';
 import { SeriesScreen } from './screens/series.js';
 import { SearchScreen } from './screens/search.js';
 import { SettingsScreen } from './screens/settings.js';
+import { Reminders } from './data/reminders.js';
 
 register('home', () => new HomeScreen());
 register('setup', (o) => new SetupScreen(o));
@@ -32,6 +33,12 @@ register('seriesInfo', (o) => new SeriesScreen(o));
 register('search', (o) => new SearchScreen(o));
 register('settings', (o) => new SettingsScreen(o));
 window.__watch = watch;
+// programme reminders switch to the channel: zap if a live player is open, else open one
+Reminders.onWatch((ch) => {
+  const top = App.top();
+  if (top instanceof PlayerScreen && top.isLive) top.tune(ch);
+  else watch({ mode: 'live', ch });
+});
 
 export function applySettings() {
   const s = settings();
