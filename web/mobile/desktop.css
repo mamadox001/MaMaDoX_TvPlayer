@@ -70,3 +70,23 @@ body.desktop ::-webkit-scrollbar-thumb { background: var(--line); border-radius:
 .ai-tmid { padding: 0 14px; min-width: 260px; text-align: center; }
 .ai-ttext { font: 700 16px/1.3 var(--text); color: var(--paper); }
 .ai-tsub { font-size: 12px; line-height: 1.35; color: var(--mute, #9aa6b8); margin-top: 2px; }
+/* multi-view */
+.page.multiview { background: #000; display: flex; flex-direction: column; }
+.mv-bar { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: rgba(14, 27, 44, 0.96); }
+.mv-back .ico { transform: rotate(180deg); }
+.mv-title { font: 700 20px/1 var(--display, var(--text)); color: var(--paper); }
+.mv-hint { flex: 1; color: var(--mute, #97a6bf); font-size: 13px; }
+.mv-btn { border: 1px solid var(--line); background: var(--panel); color: var(--paper); border-radius: 10px; padding: 8px 14px; font: 600 14px/1 var(--text); cursor: pointer; }
+.mv-grid { flex: 1; display: grid; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; gap: 4px; padding: 4px; min-height: 0; }
+.mv-grid.two { grid-template-rows: 1fr; }
+.mv-tile { position: relative; background: #0b1422; border: 3px solid transparent; border-radius: 8px; overflow: hidden; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.mv-tile.is-sound { border-color: var(--signal); }
+.mv-tile video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.mv-tile:not(.has-ch) video { display: none; }
+.mv-name { position: absolute; left: 10px; bottom: 8px; padding: 4px 10px; border-radius: 8px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 14px; }
+.mv-name:empty { display: none; }
+.mv-err { position: absolute; left: 12px; right: 12px; top: 40%; text-align: center; color: #fff; font-size: 14px; }
+.mv-add { display: inline-flex; align-items: center; gap: 8px; border: 1px dashed var(--line); background: transparent; color: var(--paper); padding: 12px 18px; border-radius: 12px; font: 600 15px/1 var(--text); cursor: pointer; }
+.mv-add .ico { width: 20px; height: 20px; }
+.mv-tile.has-ch .mv-add { display: none; }
+.mv-tile.is-sound::after { content: ''; position: absolute; right: 10px; top: 10px; width: 12px; height: 12px; border-radius: 6px; background: var(--signal); }
