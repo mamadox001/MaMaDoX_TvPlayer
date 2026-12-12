@@ -32,8 +32,16 @@ the interface is a web page inside the app, drawn by the TV's GPU.
   seasons and episodes, next episode autoplay, trailers (YouTube).
 - **AI live subtitles**: what is said on a live channel (or catch-up) is translated into
   subtitles in one of 14 languages with Google Gemini Live Translate, timed to the picture.
-  Green key or Menu during playback; Settings > AI subtitles. While it is on, the channel's
-  sound is sent to Google.
+  Green key or Menu during playback; Settings > AI subtitles. Each viewer uses their own
+  Gemini API key (sent from a phone or typed); no key ships with the app. While it is on,
+  the channel's sound is sent to Google.
+- **Arabic, French and English** interface, following the device language.
+- **Pause live TV**: pause, go back 30 s, back to live (Settings > Live TV).
+- **Programme reminders** from the TV guide, **sleep timer**, and **backup links** that
+  play a channel from another quality or playlist when it fails.
+- **Backup to a phone and restore** by QR code, and **sync between TVs** on the same Wi-Fi
+  (favorites, history, resume points).
+- **Multi-view** on Windows: 2 or 4 live channels at once.
 - **Search** across channels, movies and series, with voice search where the TV supports it.
 - **Parental control**: adult categories locked with a PIN.
 - **External player** option (VLC, MX Player…) for formats the TV cannot play.
@@ -78,11 +86,6 @@ sudo apt install nodejs npm default-jdk-headless aapt dalvik-exchange zipalign a
 npm install
 ./build.sh            # writes build/MaMaDoX-TvPlayer-<version>.apk and build/MaMaDoX-TvPlayer-Phone-<version>.apk
 ```
-
-**AI subtitles key**: set `GEMINI_API_KEY` when building to put a Gemini API key into the TV
-app (`GEMINI_API_KEY=... ./build.sh`). It is generated into the build folder only and never
-committed, but it is only scrambled: anyone who unpacks the APK can recover it, so use a key
-with a spending limit. Without it, viewers enter their own key in Settings.
 
 Raise `android:versionCode` and `android:versionName` in `android/AndroidManifest.xml`
 before building an update.
