@@ -20,6 +20,8 @@ export const Video = {
   _rect: null,
   /** Set by AI subtitles: whether the native player should hand over this stream's sound. */
   tapFor: null,
+  /** Set by pause live TV: minutes to keep for this stream (0: none). */
+  tsFor: null,
 
   init(root, scaleFn) {
     this.root = root;
@@ -57,6 +59,7 @@ export const Video = {
       rect,
       aspect: opts.aspect || 'fit',
       tap: !!(this.tapFor && this.tapFor(src, meta || {})),
+      timeshift: (this.tsFor && this.tsFor(src, meta || {}, opts)) || 0,
     });
     this.ev.emit('open', this.cur);
     this.ev.emit('state', this.state);

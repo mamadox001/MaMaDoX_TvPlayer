@@ -28,6 +28,7 @@ public final class TapProxy implements Runnable {
         String id, url, ua;
         Map<String, String> headers;
         Tee tee;
+        Timeshift ts; // pause live TV: the player reads the recording instead of the provider
         // only addresses this relay handed out can be fetched through it
         final java.util.LinkedHashSet<String> allowed = new java.util.LinkedHashSet<String>();
     }
@@ -61,6 +62,31 @@ public final class TapProxy implements Runnable {
         while (targets.size() > 4) targets.remove(targets.keySet().iterator().next());
         current = t;
         return local(t, url);
+    }
+
+    /** A recording to play from: returns the address that starts at offset. */
+    public synchronized String wrapTimeshift(Timeshift ts, Tee tee) throws IOException {
+        Target t = new Target();
+        byte[] r = new byte[12];
+        rnd.nextBytes(r);
+        t.id = b64(r);
+        t.ts = ts;
+        t.tee = tee;
+        t.headers = new HashMap<String, String>();
+        targets.put(t.id, t);
+        while (targets.size() > 4) targets.remove(targets.keySet().iterator().next());
+        current = t;
+        lastTs = t;
+        return tsUrl(0);
+    }
+
+    private Target lastTs;
+
+    /** The recording from offset onwards. */
+    public synchronized String tsUrl(long offset) throws IOException {
+        if (lastTs == null) throw new IOException("no recording");
+        current = lastTs;
+        return "http://127.0.0.1:" + port() + "/ts/" + lastTs.id + "/" + Math.max(0, offset) + "/live.ts";
     }
 
     /** Stops copying to the old tee (the player itself keeps working). */
@@ -140,6 +166,10 @@ public final class TapProxy implements Runnable {
         }
         OutputStream out = s.getOutputStream();
         String[] parts = req.split(" ");
+        if (parts.length >= 2 && parts[1].startsWith("/ts/")) {
+            serveRecording(parts[1], out);
+            return;
+        }
         if (parts.length < 2 || !parts[1].startsWith("/t/")) {
             status(out, 404, "text/plain");
             return;
@@ -222,6 +252,47 @@ public final class TapProxy implements Runnable {
             out.flush();
         } finally {
             r.close();
+        }
+    }
+
+    private void serveRecording(String path, OutputStream out) throws IOException {
+        String[] seg = path.split("/"); // "", "ts", id, offset, name
+        Target t;
+        synchronized (this) {
+            t = seg.length >= 4 ? targets.get(seg[2]) : null;
+        }
+        long from;
+        try {
+            from = Long.parseLong(seg.length >= 4 ? seg[3] : "x");
+        } catch (NumberFormatException e) {
+            from = -1;
+        }
+        if (t == null || t.ts == null || from < 0) {
+            status(out, 404, "text/plain");
+            return;
+        }
+        out.write("HTTP/1.1 200 OK\r\nContent-Type: video/mp2t\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n".getBytes("UTF-8"));
+        InputStream in = t.ts.open(from);
+        try {
+            byte[] buf = new byte[188 * 174]; // whole packets
+            int have = 0, n;
+            while ((n = in.read(buf, have, buf.length - have)) > 0) {
+                have += n;
+                int whole = have - have % 188;
+                if (whole == 0) continue;
+                out.write(buf, 0, whole);
+                Target cur = current;
+                if (cur == t && t.tee != null) {
+                    try {
+                        t.tee.data(buf, 0, whole);
+                    } catch (Throwable ignored) { }
+                }
+                have -= whole;
+                if (have > 0) System.arraycopy(buf, whole, buf, 0, have);
+            }
+            out.flush();
+        } finally {
+            in.close();
         }
     }
 

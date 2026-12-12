@@ -366,3 +366,10 @@
 /* Arabic: each line of text takes its own direction */
 html.lang-ar body * { unicode-bidi: plaintext; }
 html.lang-ar .mrow-text, html.lang-ar .dialog, html.lang-ar .orow-text, html.lang-ar .pl-err, html.lang-ar .toast { text-align: start; }
+/* pause live TV */
+.pl-ts { position: absolute; top: 48px; left: 72px; display: none; align-items: center; padding: 12px 24px 12px 18px; border-radius: 999px; background: rgba(6, 10, 18, 0.82); border: 2px solid var(--line); z-index: 4; font-size: 28px; color: var(--paper); }
+.pl-ts.show { display: flex; }
+.pl-ts .ts-ico { width: 30px; height: 30px; color: var(--signal); margin-right: 12px; }
+.pl-ts .ts-state { font-weight: 700; margin-right: 14px; }
+.pl-ts .ts-time { color: var(--signal); font-variant-numeric: tabular-nums; margin-right: 18px; }
+.pl-ts .ts-hint { color: var(--mute, #97A6BF); font-size: 22px; }

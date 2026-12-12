@@ -180,6 +180,7 @@ export class SettingsScreen extends Screen {
       { label: 'Show what is on in channel lists', sub: 'Loads the current programme for the channels on screen.', value: onOff(s.showNowInList), icon: 'guide', action: () => this.set('showNowInList', !s.showNowInList) },
       { label: 'When the app opens', sub: 'Where MaMaDoX TvPlayer starts.', value: start[s.startOn], icon: 'history', action: () => this.choose('When the app opens', 'startOn', [{ value: 'home', label: 'Home' }, { value: 'live', label: 'Live TV' }, { value: 'last', label: 'Last channel, full screen' }]) },
       { label: 'Hide empty categories', value: onOff(s.hideEmptyCats), icon: 'eyeOff', action: () => this.set('hideEmptyCats', !s.hideEmptyCats) },
+      { label: 'Pause live TV', sub: 'Keeps the last minutes of the channel you watch so you can pause and rewind it. Uses the TV storage while you watch.', value: s.timeshift ? `${s.timeshift} minutes` : 'Off', icon: 'pause', action: () => this.choose('Pause live TV', 'timeshift', [{ value: 0, label: 'Off' }, { value: 30, label: '30 minutes' }, { value: 60, label: '60 minutes' }, { value: 120, label: '120 minutes', sub: 'Needs a lot of free storage' }]) },
       { label: 'Backup links', sub: 'When a channel does not play, play the same channel from another quality or another of your playlists.', value: onOff(s.backupLinks !== false), icon: 'refresh', action: () => this.set('backupLinks', s.backupLinks === false) },
     ];
   }

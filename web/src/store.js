@@ -68,6 +68,7 @@ export const DEFAULT_SETTINGS = {
   refreshHours: 24,
   startOn: 'home', // home | live | last
   hideEmptyCats: true,
+  timeshift: 0, // pause live TV: minutes kept (0 = off)
   uiLang: 'auto', // interface language: auto (device), en, fr, ar
   aiSubs: false, // AI live subtitles (Gemini Live Translate)
   aiLang: 'en',

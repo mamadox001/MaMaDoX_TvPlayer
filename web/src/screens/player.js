@@ -14,6 +14,7 @@ import { liveCats, catLocked } from './livecats.js';
 import { NumberEntry } from './numentry.js';
 import { go } from './nav.js';
 import { Sleep } from '../player/sleep.js';
+import { Timeshift, fmtBehind } from '../player/timeshift.js';
 import { alternatives, playAlternative, altLabel, backupOn } from '../data/backup.js';
 import { AiSubtitles, aiOn, aiLang, langName } from '../ai/subtitles.js';
 import { aiMenu, aiMenuItem, toggleAi } from '../ai/ui.js';
@@ -165,6 +166,10 @@ export class PlayerScreen extends Screen {
   // ------------------------------------------------------------ live UI
 
   buildLive() {
+    this.tsState = h('span.ts-state');
+    this.tsTime = h('span.ts-time');
+    this.tsPill = h('div.pl-ts', null, icon('pause', 'ts-ico'), this.tsState, this.tsTime, h('span.ts-hint', { text: 'Fast forward for live' }));
+    this.el.appendChild(this.tsPill);
     this.bNum = h('div.bn-num');
     this.bLogo = art('logo.bn-logo');
     this.bName = h('div.bn-name.bidi');
@@ -379,6 +384,17 @@ export class PlayerScreen extends Screen {
         return true;
       case 'green':
         toggleAi(this);
+        return true;
+      case 'play':
+      case 'pause':
+      case 'playpause':
+        this.tsToggle(k);
+        return true;
+      case 'rew':
+        this.tsJump(30000);
+        return true;
+      case 'ff':
+        this.tsJump(-30000);
         return true;
       case 'fav':
       case 'yellow': {
@@ -734,6 +750,13 @@ export class PlayerScreen extends Screen {
       } });
       if (canCatchup(Session.pl, this.ch)) items.push({ label: 'Catch-up', sub: 'Watch earlier shows on this channel', icon: 'history', action: () => go('live', { focusId: this.ch.id }) });
       if (this.prevCh) items.push({ label: `Back to ${this.prevCh.name}`, icon: 'history', action: () => this.tune(this.prevCh) });
+      const tsi = Timeshift.info();
+      if (tsi) {
+        const paused = Video.state === 'paused';
+        items.push({ label: paused ? 'Resume' : 'Pause', sub: 'Pause live TV', icon: paused ? 'play' : 'pause', action: () => this.tsToggle('') });
+        items.push({ label: 'Back 30 s', icon: 'history', action: () => this.tsJump(30000) });
+        if (tsi.behind > 4000) items.push({ label: 'Back to live', value: `${fmtBehind(tsi.behind)} behind live`, icon: 'tv', action: () => Timeshift.live() });
+      } else items.push({ label: 'Pause live TV', sub: Timeshift.enabled() ? 'Not available for this channel' : 'Off. Turn it on to pause and rewind', icon: 'pause', action: () => this.tsToggle('') });
       const via = Video.cur && Video.cur.meta.via;
       items.push({ label: 'Other sources', sub: 'The same channel in another quality or playlist', value: via ? via.plName : '', icon: 'refresh', action: () => setTimeout(() => this.sourcesMenu(), 0) });
     }
@@ -797,6 +820,50 @@ export class PlayerScreen extends Screen {
       return;
     }
     this.showError();
+  }
+
+  // ------------------------------------------------------------ pause live TV
+
+  tsToggle(k) {
+    const t = Timeshift.info();
+    if (!t) {
+      const why = Timeshift.why();
+      if (why === 'unavailable') App.toast('This channel cannot be paused');
+      else if (why === 'nospace') App.toast('Not enough free storage for this.');
+      else if (!Timeshift.enabled()) {
+        confirm('Pause live TV is off', 'Turn it on to pause and rewind channels. The TV keeps the last 30 minutes of the channel you watch on its storage; you can change this in Settings > Live TV.', [{ label: 'Turn on', value: 1 }, { label: 'Not now', value: 0 }]).then((v) => {
+          if (!v) return;
+          settings().timeshift = 30;
+          saveSettings();
+          this.retry(); // the channel restarts, now recorded
+          App.toast('Pause live TV is on');
+        });
+      }
+      return;
+    }
+    if (k === 'play' && Video.state !== 'paused') return;
+    if (k === 'pause' && Video.state === 'paused') return;
+    Video.toggle();
+    setTimeout(() => this.paintTs(), 300);
+  }
+
+  tsJump(ms) {
+    if (!Timeshift.info()) return this.tsToggle('');
+    Timeshift.jump(ms);
+    App.toast(ms > 0 ? 'Back 30 s' : 'Forward 30 s');
+    setTimeout(() => this.paintTs(), 800);
+  }
+
+  /** "Paused · 2:31 behind live", shown while not live. */
+  paintTs() {
+    if (!this.tsPill) return;
+    const t = Timeshift.info();
+    const paused = Video.state === 'paused';
+    const show = !!t && (paused || t.behind > 4000);
+    this.tsPill.classList.toggle('show', show);
+    if (!show) return;
+    this.tsState.textContent = paused ? 'Paused' : 'Recorded';
+    this.tsTime.textContent = `${fmtBehind(t.behind)} behind live`;
   }
 
   /** Another copy of this channel, picked by hand. */
@@ -877,6 +944,7 @@ export class PlayerScreen extends Screen {
   tick() {
     if (this.osd && this.osd.classList.contains('show')) this.paintOsd();
     if (this.isLive && this.banner.classList.contains('show')) this.paintBanner();
+    if (this.isLive) this.paintTs();
     if (!this.isLive && Video.state === 'playing') {
       this.saveTick = (this.saveTick || 0) + 1;
       if (this.saveTick % 10 === 0) this.saveProgress(false);

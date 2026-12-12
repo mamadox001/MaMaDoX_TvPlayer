@@ -18,6 +18,7 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 
 import com.iptvplayer.core.TapProxy;
+import com.iptvplayer.core.Timeshift;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -77,6 +78,10 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
     private boolean aiCapture;
     private int aiLeadMs = 1500;
     private static final Map<String, String> NO_HEADERS = new HashMap<>();
+    // pause live TV: the channel is recorded on the device and played from the recording
+    private Timeshift ts;
+    private long tsBaseWall; // when the moment the player started from was live
+    private long tsAcc, tsSince = -1; // how long it has played since then
 
     /**
      * MediaPlayer.release() can block for a long time on some boxes (a stuck HLS download),
@@ -132,6 +137,8 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
                 case "aspect": aspect = c.optString("mode", "fit"); layoutVideo(); break;
                 case "volume": setVolume((float) c.optDouble("v", 1)); break;
                 case "track": selectTrack(c.optInt("index", -1), c.optBoolean("on", true)); break;
+                case "tsSeek": tsSeek(Math.max(0, c.optLong("behind", 0))); break;
+                case "tsLive": tsSeek(0); break;
                 case "ai":
                     aiCapture = c.optBoolean("capture", false);
                     aiLeadMs = c.optInt("lead", aiLeadMs);
@@ -164,8 +171,10 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
         if (o.has("rect")) setRect(o.optJSONArray("rect"));
         if (o.has("aspect")) aspect = o.optString("aspect", "fit");
         closeAi();
+        closeTimeshift();
         playUrl = url;
-        if (o.optBoolean("tap", false) && url.matches("(?i)^https?://.+")) {
+        boolean http = url.matches("(?i)^https?://.+");
+        if (o.optBoolean("tap", false) && http) {
             try {
                 if (tap == null) tap = new TapProxy();
                 ai = new AiAudio(act, session);
@@ -177,6 +186,8 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
                 playUrl = url;
             }
         }
+        int tsMin = o.optInt("timeshift", 0);
+        if (tsMin > 0 && live && http) startTimeshift(tsMin);
         retries = 0;
         everPlayed = false;
         videoW = videoH = 0;
@@ -263,6 +274,107 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
         }
     };
 
+    private void startTimeshift(int minutes) {
+        try {
+            java.io.File dir = new java.io.File(act.getCacheDir(), "timeshift");
+            long free = act.getCacheDir().getUsableSpace();
+            // about 8 Mbit/s for the time asked, and never the last 400 MB of free space
+            long cap = Math.min(minutes * 60L * 1000000L, free - (400L << 20));
+            if (cap < (150L << 20)) {
+                tsEvent("nospace", "");
+                return;
+            }
+            if (tap == null) tap = new TapProxy();
+            final int sess = session;
+            final Map<String, String> h = new HashMap<>(headers);
+            String ua = h.remove("User-Agent");
+            ts = new Timeshift(dir, url, ua, h, minutes * 60000L, cap, new Timeshift.Listener() {
+                public void unsupported(final String why) {
+                    act.ui.post(new Runnable() {
+                        public void run() {
+                            if (session == sess && ts != null) playDirect(why);
+                        }
+                    });
+                }
+            });
+            playUrl = tap.wrapTimeshift(ts, ai);
+            tsBaseWall = System.currentTimeMillis();
+            tsAcc = 0;
+            tsSince = -1;
+        } catch (Throwable t) {
+            Log.w(MainActivity.TAG, "timeshift", t);
+            closeTimeshift();
+        }
+    }
+
+    /** The recording does not work for this stream: play it as before, without pause. */
+    private void playDirect(String why) {
+        Log.w(MainActivity.TAG, "pause live TV not available: " + why);
+        closeTimeshift();
+        playUrl = url;
+        if (ai != null) {
+            try {
+                playUrl = tap.wrap(url, headers, ai);
+            } catch (Throwable t) {
+                closeAi();
+            }
+        }
+        tsEvent("unavailable", why);
+        releasePlayer();
+        setState("preparing");
+        scheduleStart();
+    }
+
+    private void tsEvent(String ev, String why) {
+        try {
+            JSONObject o = new JSONObject();
+            o.put("t", "ts");
+            o.put("ev", ev);
+            o.put("session", session);
+            o.put("why", why);
+            act.emit(o);
+        } catch (Exception ignored) { }
+    }
+
+    private void closeTimeshift() {
+        if (ts != null) ts.close();
+        ts = null;
+    }
+
+    private long tsPlayed() {
+        return tsAcc + (tsSince >= 0 ? SystemClock.elapsedRealtime() - tsSince : 0);
+    }
+
+    /** How far behind live the picture is (ms). */
+    private long tsBehind() {
+        return Math.max(0, System.currentTimeMillis() - (tsBaseWall + tsPlayed()));
+    }
+
+    /** Plays the recording from 'behind' ms before live (0: back to live). */
+    private void tsSeek(long behind) {
+        if (ts == null || tap == null) return;
+        long now = System.currentTimeMillis();
+        long kept = ts.keptMs();
+        behind = Math.min(behind, Math.max(0, kept - 1000));
+        // live: a couple of seconds back, so the player starts on data that is already there
+        long off = ts.startNear(ts.offsetAt(now - Math.max(2000, behind)));
+        long at = ts.timeAt(off);
+        try {
+            playUrl = tap.tsUrl(off);
+        } catch (Exception e) {
+            return;
+        }
+        tsBaseWall = at > 0 ? at : now - behind;
+        tsAcc = 0;
+        tsSince = -1;
+        userPaused = false;
+        releasePlayer();
+        retries = 0;
+        everPlayed = true; // a seek inside the recording is not a first start
+        setState("preparing");
+        scheduleStart();
+    }
+
     private void closeAi() {
         if (ai != null) ai.close();
         ai = null;
@@ -272,6 +384,7 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
     void stop() {
         releasePlayer();
         closeAi();
+        closeTimeshift();
         url = null;
         showSurface(false);
         setState("idle");
@@ -282,6 +395,12 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
     void stopForBackground() {
         boolean was = mp != null || waitingSurface;
         releasePlayer();
+        // nothing records in the background: on return the channel plays live
+        if (ts != null) {
+            closeTimeshift();
+            playUrl = url;
+            closeAi();
+        }
         showSurface(false);
         if (was) setState("idle");
         abandonFocus();
@@ -290,6 +409,7 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
     void release() {
         releasePlayer();
         closeAi();
+        closeTimeshift();
         url = null;
         abandonFocus();
     }
@@ -471,7 +591,13 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
 
     private void setState(String s) {
         state = s;
-        if (ai != null) ai.running(prepared && !buffering && "playing".equals(s));
+        boolean run = prepared && !buffering && "playing".equals(s);
+        if (ai != null) ai.running(run);
+        if (run && tsSince < 0) tsSince = SystemClock.elapsedRealtime();
+        else if (!run && tsSince >= 0) {
+            tsAcc += SystemClock.elapsedRealtime() - tsSince;
+            tsSince = -1;
+        }
         updateSnapshot();
         try {
             JSONObject o = new JSONObject();
@@ -505,6 +631,12 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
             o.put("h", videoH);
             o.put("buf", bufferPct);
             o.put("tap", ai != null);
+            if (ts != null) {
+                JSONObject t = new JSONObject();
+                t.put("behind", tsBehind());
+                t.put("kept", ts.keptMs());
+                o.put("ts", t);
+            }
             if (mp != null && prepared) {
                 try {
                     o.put("pos", mp.getCurrentPosition());
@@ -569,6 +701,10 @@ final class PlayerHost implements SurfaceHolder.Callback, MediaPlayer.OnPrepared
         if (resumeAt > 0) startMs = resumeAt;
         // AI subtitles must never cost a channel: if it did not start through the relay,
         // play it directly (without subtitles) before anything else
+        if (ts != null && !everPlayed) {
+            playDirect("did not start");
+            return;
+        }
         if (ai != null && !everPlayed) {
             Log.w(MainActivity.TAG, "stream did not start through the AI relay, playing it directly");
             closeAi();
